@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Http\Middleware\AksaraResponseHeadersMiddleware;
 use App\Models\AuditJob;
 use PDO;
 use Throwable;
@@ -340,6 +341,8 @@ class JobStore
 
     public function claimNext(): ?AuditJob
     {
+        $node = AksaraResponseHeadersMiddleware::nodeIdentity();
+
         if ($this->postgres) {
             $this->recoverInterrupted();
             $clock = $this->clock();
@@ -348,15 +351,39 @@ class JobStore
                 ORDER BY created_at, id FOR UPDATE SKIP LOCKED LIMIT 1
             ) UPDATE audit_jobs j SET status = 'running', stage = 'Menyiapkan audit', progress = 5,
                 attempts = attempts + 1, started_at = COALESCE(started_at, $clock), updated_at = $clock,
-                lease_token = ?, lease_expires_at = $clock + 45000
+                lease_token = ?, lease_expires_at = $clock + 45000,
+                telemetry_json = (
+                    COALESCE(NULLIF(j.telemetry_json, '')::jsonb, '{}'::jsonb)
+                    || jsonb_build_object(
+                        'claims',
+                        CASE
+                            WHEN jsonb_typeof(COALESCE(NULLIF(j.telemetry_json, '')::jsonb, '{}'::jsonb)->'claims') = 'array'
+                            THEN COALESCE(NULLIF(j.telemetry_json, '')::jsonb, '{}'::jsonb)->'claims'
+                            ELSE '[]'::jsonb
+                        END || jsonb_build_array(jsonb_build_object(
+                            'attempt', j.attempts + 1,
+                            'instance', ?::text,
+                            'zone', ?::text,
+                            'claimedAt', to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')
+                        )),
+                        'activeWorker',
+                        jsonb_build_object('instance', ?::text, 'zone', ?::text)
+                    )
+                )::text
                 FROM candidate WHERE j.id = candidate.id RETURNING j.*");
-            $stmt->execute([bin2hex(random_bytes(24))]);
+            $stmt->execute([
+                bin2hex(random_bytes(24)),
+                $node['instance'],
+                $node['zone'],
+                $node['instance'],
+                $node['zone'],
+            ]);
             $row = $stmt->fetch(PDO::FETCH_ASSOC);
             return $row ? AuditJob::fromRow($row) : null;
         }
         $this->pdo->exec('BEGIN IMMEDIATE');
         try {
-            $stmt = $this->pdo->query("SELECT id FROM audit_jobs WHERE status = 'queued' AND cancel_requested = 0 ORDER BY created_at ASC LIMIT 1");
+            $stmt = $this->pdo->query("SELECT id, attempts, telemetry_json FROM audit_jobs WHERE status = 'queued' AND cancel_requested = 0 ORDER BY created_at ASC LIMIT 1");
             $row = $stmt->fetch(PDO::FETCH_ASSOC);
 
             if (!$row) {
@@ -365,10 +392,28 @@ class JobStore
             }
 
             $now = ($this->now)();
+            $existingTelemetry = !empty($row['telemetry_json']) ? json_decode((string) $row['telemetry_json'], true) : [];
+            if (!is_array($existingTelemetry)) {
+                $existingTelemetry = [];
+            }
+            $claims = (isset($existingTelemetry['claims']) && is_array($existingTelemetry['claims'])) ? $existingTelemetry['claims'] : [];
+            $claims[] = [
+                'attempt' => ((int) $row['attempts']) + 1,
+                'instance' => $node['instance'],
+                'zone' => $node['zone'],
+                'claimedAt' => AuditJob::formatIsoMilliseconds($now),
+            ];
+            $existingTelemetry['claims'] = $claims;
+            $existingTelemetry['activeWorker'] = [
+                'instance' => $node['instance'],
+                'zone' => $node['zone'],
+            ];
+            $telemetryJson = json_encode($existingTelemetry, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+
             $update = $this->pdo->prepare("UPDATE audit_jobs SET status = 'running', stage = 'Menyiapkan audit', progress = 5,
-                attempts = attempts + 1, started_at = COALESCE(started_at, ?), updated_at = ?
+                attempts = attempts + 1, started_at = COALESCE(started_at, ?), updated_at = ?, telemetry_json = ?
                 WHERE id = ? AND status = 'queued'");
-            $update->execute([$now, $now, $row['id']]);
+            $update->execute([$now, $now, $telemetryJson, $row['id']]);
             $changes = $update->rowCount();
 
             $this->pdo->exec('COMMIT');
@@ -388,10 +433,44 @@ class JobStore
         $progressExpr = ($this->postgres ? 'GREATEST' : 'MAX') . '(progress, CAST(? AS BIGINT))';
 
         if (isset($data['telemetry']) && is_array($data['telemetry'])) {
-            $telemetryJson = json_encode($data['telemetry'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-            $stmt = $this->pdo->prepare("UPDATE audit_jobs SET stage = ?, progress = {$progressExpr}, telemetry_json = ?, updated_at = ?
-                WHERE id = ? AND status = 'running'" . $this->fence($leaseToken));
-            $stmt->execute([$stage, $progress, $telemetryJson, $now, $id]);
+            $incoming = $data['telemetry'];
+            unset($incoming['claims'], $incoming['activeWorker']);
+            $telemetryJson = json_encode($incoming, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+
+            if ($this->postgres) {
+                $stmt = $this->pdo->prepare("UPDATE audit_jobs SET stage = ?, progress = {$progressExpr},
+                    telemetry_json = (COALESCE(NULLIF(telemetry_json, '')::jsonb, '{}'::jsonb) || ?::jsonb)::text,
+                    updated_at = ?
+                    WHERE id = ? AND status = 'running'" . $this->fence($leaseToken));
+                $stmt->execute([$stage, $progress, $telemetryJson, $now, $id]);
+
+                return;
+            }
+
+            $this->pdo->exec('BEGIN IMMEDIATE');
+            try {
+                $select = $this->pdo->prepare("SELECT telemetry_json FROM audit_jobs WHERE id = ? AND status = 'running'");
+                $select->execute([$id]);
+                $existingRow = $select->fetch(PDO::FETCH_ASSOC);
+                $existing = ($existingRow && !empty($existingRow['telemetry_json']))
+                    ? json_decode((string) $existingRow['telemetry_json'], true)
+                    : [];
+                if (!is_array($existing)) {
+                    $existing = [];
+                }
+                $merged = array_merge($existing, $incoming);
+                $mergedJson = json_encode($merged, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+
+                $stmt = $this->pdo->prepare("UPDATE audit_jobs SET stage = ?, progress = {$progressExpr}, telemetry_json = ?, updated_at = ?
+                    WHERE id = ? AND status = 'running'");
+                $stmt->execute([$stage, $progress, $mergedJson, $now, $id]);
+                $this->pdo->exec('COMMIT');
+            } catch (Throwable $error) {
+                if ($this->pdo->inTransaction()) {
+                    $this->pdo->exec('ROLLBACK');
+                }
+                throw $error;
+            }
 
             return;
         }

@@ -33,6 +33,7 @@ class AuditJob implements JsonSerializable
         public readonly ?string $targetHost = null,
         public readonly string $mode = 'single',
         public readonly int $maxPages = 1,
+        public readonly ?int $leaseExpiresAt = null,
     ) {}
 
     public static function fromRow(object|array|null $row): ?self
@@ -77,6 +78,7 @@ class AuditJob implements JsonSerializable
             targetHost: $targetHost,
             mode: $mode,
             maxPages: $maxPages,
+            leaseExpiresAt: isset($row['lease_expires_at']) && $row['lease_expires_at'] !== null ? (int) $row['lease_expires_at'] : null,
         );
     }
 
@@ -143,6 +145,7 @@ class AuditJob implements JsonSerializable
             'startedAt' => self::formatIsoMilliseconds($this->startedAt),
             'finishedAt' => self::formatIsoMilliseconds($this->finishedAt),
             'expiresAt' => self::formatIsoMilliseconds($this->expiresAt),
+            'leaseExpiresAt' => self::formatIsoMilliseconds($this->leaseExpiresAt),
             'telemetry' => $this->telemetry,
             'previewUrl' => $earlyPreviewReady ? $previewUrl : null,
             'error' => $this->errorCode ? [

@@ -342,7 +342,15 @@ class ApiTest extends TestCase
             'Authorization' => 'Bearer ' . $data['accessToken'],
         ]);
         $statusRes->assertStatus(200);
-        $this->assertSame($telemetry, $statusRes->json('job.telemetry'));
+        $actualTelemetry = $statusRes->json('job.telemetry');
+        foreach ($telemetry as $key => $value) {
+            $this->assertSame($value, $actualTelemetry[$key] ?? null);
+        }
+        $this->assertIsArray($actualTelemetry['claims'] ?? null);
+        $this->assertCount(1, $actualTelemetry['claims']);
+        $this->assertIsArray($actualTelemetry['activeWorker'] ?? null);
+        $this->assertArrayHasKey('leaseExpiresAt', $statusRes->json('job'));
+        $this->assertArrayNotHasKey('leaseToken', $statusRes->json('job'));
         $previewUrl = $statusRes->json('job.previewUrl');
         $this->assertIsString($previewUrl);
         $this->assertStringContainsString('/artifacts/before-screenshot?token=', $previewUrl);
@@ -619,15 +627,31 @@ class ApiTest extends TestCase
 
     public function test_health_endpoint(): void
     {
-        $response = $this->get('/health');
-        $response->assertStatus(200);
-        $response->assertJson([
-            'ok' => true,
-            'worker' => 'unknown',
-            'concurrency' => 1,
-        ]);
-        $response->assertHeader('X-Content-Type-Options', 'nosniff');
-        $this->assertStringContainsString('no-store', (string) $response->headers->get('Cache-Control'));
+        $oldInstance = getenv('AKSARA_INSTANCE_NAME');
+        $oldZone = getenv('AKSARA_INSTANCE_ZONE');
+        putenv('AKSARA_INSTANCE_NAME=aksaranetra-node-test1');
+        putenv('AKSARA_INSTANCE_ZONE=asia-southeast2-a');
+
+        try {
+            $response = $this->get('/health');
+            $response->assertStatus(200);
+            $response->assertJson([
+                'ok' => true,
+                'worker' => 'unknown',
+                'concurrency' => 1,
+                'node' => [
+                    'instance' => 'aksaranetra-node-test1',
+                    'zone' => 'asia-southeast2-a',
+                ],
+            ]);
+            $response->assertHeader('X-Content-Type-Options', 'nosniff');
+            $response->assertHeader('X-Aksara-Instance', 'aksaranetra-node-test1');
+            $response->assertHeader('X-Aksara-Zone', 'asia-southeast2-a');
+            $this->assertStringContainsString('no-store', (string) $response->headers->get('Cache-Control'));
+        } finally {
+            putenv($oldInstance === false ? 'AKSARA_INSTANCE_NAME' : 'AKSARA_INSTANCE_NAME=' . $oldInstance);
+            putenv($oldZone === false ? 'AKSARA_INSTANCE_ZONE' : 'AKSARA_INSTANCE_ZONE=' . $oldZone);
+        }
     }
 
     public function test_not_found_endpoint(): void

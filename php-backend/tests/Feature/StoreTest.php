@@ -312,7 +312,11 @@ class StoreTest extends TestCase
         $this->assertSame('running', $polledJob->status);
         $this->assertSame(46, $polledJob->progress);
         $this->assertSame('Menangkap pratinjau awal', $polledJob->stage);
-        $this->assertSame($telemetry, $polledJob->telemetry);
+        foreach ($telemetry as $key => $value) {
+            $this->assertSame($value, $polledJob->telemetry[$key] ?? null);
+        }
+        $this->assertCount(1, $polledJob->telemetry['claims'] ?? []);
+        $this->assertIsArray($polledJob->telemetry['activeWorker'] ?? null);
         $this->assertNull($polledJob->errorCode);
 
         $httpStore->close();
@@ -374,5 +378,70 @@ class StoreTest extends TestCase
         $this->assertNull($store->findReusable('https://Portal.Example.GO.ID/layanan', $now, 'multi', 3));
 
         $store->close();
+    }
+
+    public function test_claim_and_progress_preserve_telemetry_claims_history_and_public_lease_expiry(): void
+    {
+        $root = $this->createTempDir('aksara-claims-');
+        $db = $root . DIRECTORY_SEPARATOR . 'jobs.sqlite';
+        $now = 1_700_000_000_000;
+        $store = new JobStore(['databasePath' => $db, 'now' => fn (): int => $now]);
+
+        $oldInstance = getenv('AKSARA_INSTANCE_NAME');
+        $oldZone = getenv('AKSARA_INSTANCE_ZONE');
+
+        try {
+            $this->createTestJob($store, $root, 'job-claims', $now);
+
+            putenv('AKSARA_INSTANCE_NAME=aksaranetra-node-a1');
+            putenv('AKSARA_INSTANCE_ZONE=asia-southeast2-a');
+            $claim1 = $store->claimNext();
+            $this->assertNotNull($claim1);
+            $this->assertCount(1, $claim1->telemetry['claims'] ?? []);
+            $this->assertSame(1, $claim1->telemetry['claims'][0]['attempt']);
+            $this->assertSame('aksaranetra-node-a1', $claim1->telemetry['claims'][0]['instance']);
+            $this->assertSame('asia-southeast2-a', $claim1->telemetry['claims'][0]['zone']);
+            $this->assertSame(['instance' => 'aksaranetra-node-a1', 'zone' => 'asia-southeast2-a'], $claim1->telemetry['activeWorker']);
+
+            // Progress update without claims/activeWorker must merge and preserve claim history
+            $store->updateProgress('job-claims', [
+                'stage' => 'Menangkap pratinjau',
+                'progress' => 45,
+                'telemetry' => [
+                    'earlyPreviewReady' => true,
+                    'claims' => [],
+                    'activeWorker' => null,
+                ],
+            ]);
+            $afterProgress = $store->getJob('job-claims');
+            $this->assertTrue($afterProgress->telemetry['earlyPreviewReady']);
+            $this->assertCount(1, $afterProgress->telemetry['claims']);
+            $this->assertSame('aksaranetra-node-a1', $afterProgress->telemetry['activeWorker']['instance']);
+
+            // Retry & reclaim on second node appends Attempt 2
+            $store->retry('job-claims', ['code' => 'browser-failed', 'message' => 'retry']);
+            $now += 5000;
+            putenv('AKSARA_INSTANCE_NAME=aksaranetra-node-b2');
+            putenv('AKSARA_INSTANCE_ZONE=asia-southeast2-b');
+            $claim2 = $store->claimNext();
+            $this->assertNotNull($claim2);
+            $this->assertCount(2, $claim2->telemetry['claims']);
+            $this->assertSame(2, $claim2->telemetry['claims'][1]['attempt']);
+            $this->assertSame('aksaranetra-node-b2', $claim2->telemetry['claims'][1]['instance']);
+            $this->assertSame('asia-southeast2-b', $claim2->telemetry['claims'][1]['zone']);
+            $this->assertSame(['instance' => 'aksaranetra-node-b2', 'zone' => 'asia-southeast2-b'], $claim2->telemetry['activeWorker']);
+
+            // AuditJob::toPublic exposes leaseExpiresAt (nullable ISO) and never leaseToken
+            $store->getPdo()->exec("UPDATE audit_jobs SET lease_token = 'secret-lease', lease_expires_at = 1700000045000 WHERE id = 'job-claims'");
+            $reloaded = $store->getJob('job-claims');
+            $public = $reloaded->toPublic();
+            $this->assertArrayHasKey('leaseExpiresAt', $public);
+            $this->assertSame('2023-11-14T22:14:05.000Z', $public['leaseExpiresAt']);
+            $this->assertArrayNotHasKey('leaseToken', $public);
+        } finally {
+            putenv($oldInstance === false ? 'AKSARA_INSTANCE_NAME' : 'AKSARA_INSTANCE_NAME=' . $oldInstance);
+            putenv($oldZone === false ? 'AKSARA_INSTANCE_ZONE' : 'AKSARA_INSTANCE_ZONE=' . $oldZone);
+            $store->close();
+        }
     }
 }

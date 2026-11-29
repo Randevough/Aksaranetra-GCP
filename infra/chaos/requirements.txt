@@ -2,3 +2,5 @@ aiohttp>=3.9.0
 rich>=13.7.0
 # Optional: if omitted, chaos_orchestrator.py automatically falls back to gcloud CLI
 google-cloud-compute>=1.18.0
+# Optional: post-run failover_timeline.png chart generation (skipped cleanly if omitted)
+# matplotlib>=3.8.0
