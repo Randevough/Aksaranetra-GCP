@@ -9,8 +9,8 @@ use App\Exceptions\AuditFailedException;
 use App\Models\AuditJob;
 use App\Services\AuditWorker;
 use App\Services\JobStore;
-use PHPUnit\Framework\TestCase;
 use Tests\Fakes\FakeAuditor;
+use Tests\TestCase;
 
 class WorkerTest extends TestCase
 {
@@ -330,14 +330,11 @@ class WorkerTest extends TestCase
         $fakeAuditor = new FakeAuditor();
         $worker = new AuditWorker(store: $store, auditor: $fakeAuditor, timeoutMs: 180000);
 
-        $cmd = new \App\Console\Commands\AuditWorkCommand();
-        $app = require dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'bootstrap' . DIRECTORY_SEPARATOR . 'app.php';
-        $app->make(\Illuminate\Contracts\Console\Kernel::class)->bootstrap();
-        $app->instance(JobStore::class, $store);
-        $app->instance(\App\Services\AuditWorkerInterface::class, $worker);
-        $app->instance(\App\Services\AuditorInterface::class, $fakeAuditor);
+        $this->app->instance(JobStore::class, $store);
+        $this->app->instance(\App\Services\AuditWorkerInterface::class, $worker);
+        $this->app->instance(\App\Services\AuditorInterface::class, $fakeAuditor);
 
-        $exit = $app->make(\Illuminate\Contracts\Console\Kernel::class)->call('audit:work', [
+        $exit = $this->app->make(\Illuminate\Contracts\Console\Kernel::class)->call('audit:work', [
             '--once' => true,
             '--timeout' => '45000',
         ]);

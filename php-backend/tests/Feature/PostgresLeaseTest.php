@@ -21,8 +21,11 @@ class PostgresLeaseTest extends TestCase
         config(['database.default' => 'pgsql']);
         DB::purge('pgsql');
         DB::connection('pgsql')->setPdo($pdo)->setReadPdo($pdo);
-        (require database_path('migrations/2026_10_14_000000_create_audit_jobs_table.php'))->up();
-        (require database_path('migrations/2026_11_09_000000_add_audit_job_leases.php'))->up();
+        $migrations = glob(database_path('migrations/*.php')) ?: [];
+        sort($migrations);
+        foreach ($migrations as $migration) {
+            (require $migration)->up();
+        }
     }
 
     public function test_claims_are_exclusive_expiry_is_bounded_and_stale_writes_are_fenced(): void
