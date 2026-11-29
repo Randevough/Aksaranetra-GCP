@@ -1134,7 +1134,7 @@ class ChaosOrchestrator:
                     dedupe_key="rmig_healed",
                 )
                 break
-            if self.state.dry_run and len(alb_healthy) >= self.state.target_replicas:
+            if self.args.dry_run and len(alb_healthy) >= self.state.target_replicas:
                 self.state.record_milestone(
                     "RMIG_HEALED",
                     f"Dry-run cluster restored: {len(alb_healthy)}/{self.state.target_replicas} HEALTHY",
