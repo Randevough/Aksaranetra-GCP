@@ -534,3 +534,25 @@ test("always calls guard.finishHydration in finally even when auditPage throws",
   assert.equal(result.code, "audit-failed");
   assert.equal(hydrationFinished, 1);
 });
+
+test("classifies Playwright TimeoutError during auditPage as target-timeout", async () => {
+  const { calls, deps } = createFakeDeps({
+    auditPage: async () => {
+      const err = new Error("page.goto: Timeout 40000ms exceeded.");
+      err.name = "TimeoutError";
+      throw err;
+    },
+  });
+
+  const result = await auditUrl({
+    url: "https://contoh.go.id/",
+    deps,
+    history: new Map(),
+  });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.code, "target-timeout");
+  assert.equal(result.stage, STAGES.audit);
+  assert.ok(calls.includes("closeBrowser"));
+  assert.equal(calls.includes("writeSnapshot"), false);
+});

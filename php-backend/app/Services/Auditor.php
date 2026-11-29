@@ -82,6 +82,16 @@ class Auditor implements AuditorInterface
             );
 
             $snapshot = $outcome['snapshot'] ?? null;
+            if (empty($snapshot) && file_exists($snapshotPath)) {
+                try {
+                    $decodedSnapshot = json_decode((string) file_get_contents($snapshotPath), true);
+                    if (is_array($decodedSnapshot) && $decodedSnapshot !== []) {
+                        $snapshot = $decodedSnapshot;
+                    }
+                } catch (Throwable) {
+                    // Fall back cleanly when snapshot.json cannot be parsed
+                }
+            }
             if (file_exists($reportPath)) {
                 try {
                     $report = json_decode((string) file_get_contents($reportPath), true);

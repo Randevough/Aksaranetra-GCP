@@ -870,7 +870,9 @@ test("resolves container launch args when low resource mode is enabled", () => {
     assert.ok(args.includes("--no-sandbox"));
     assert.ok(args.includes("--disable-dev-shm-usage"));
     assert.ok(args.includes("--renderer-process-limit=1"));
-    assert.ok(args.includes("--js-flags=--max-old-space-size=160"));
+    assert.ok(args.includes("--js-flags=--max-old-space-size=320"));
+    assert.ok(args.includes("--disk-cache-size=1"));
+    assert.ok(args.includes("--media-cache-size=1"));
   } finally {
     if (prevEnv === undefined) {
       delete process.env.CHROMIUM_LOW_RESOURCE_MODE;

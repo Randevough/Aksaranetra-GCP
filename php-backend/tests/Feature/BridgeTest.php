@@ -117,4 +117,23 @@ JS);
             @unlink($script);
         }
     }
+
+    public function test_bridge_captures_stderr_and_exit_code_on_crash(): void
+    {
+        $script = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'aksara-bridge-crash-' . uniqid() . '.mjs';
+        file_put_contents($script, <<<'JS'
+process.stderr.write('FATAL: V8 heap limit reached\n');
+process.exit(134);
+JS);
+
+        try {
+            $client = new BridgeClient($script);
+            $this->expectException(\App\Exceptions\AuditFailedException::class);
+            $this->expectExceptionMessage('exit=134');
+            $this->expectExceptionMessage('FATAL: V8 heap limit reached');
+            $client->audit('job-crash', 'https://example.com/', sys_get_temp_dir());
+        } finally {
+            @unlink($script);
+        }
+    }
 }

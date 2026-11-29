@@ -267,4 +267,23 @@ class AuditorTest extends TestCase
         $result = $auditor->audit($job);
         $this->assertNull($result['artifacts']['reportPdf']);
     }
+
+    public function test_auditor_falls_back_to_snapshot_json_when_bridge_returns_empty_snapshot(): void
+    {
+        $dir = $this->createTempDir('auditor-snapshot-fallback-');
+        $job = $this->createJob($dir);
+
+        $bridge = new FakeBridgeClient();
+        $bridge->setAuditHandler(function ($id, $url, $artifactDir) {
+            file_put_contents($artifactDir . DIRECTORY_SEPARATOR . 'snapshot.json', json_encode(['score' => ['afterScore' => 88]]));
+            file_put_contents($artifactDir . DIRECTORY_SEPARATOR . 'engine-result.json', json_encode(['score' => 88]));
+
+            return ['type' => 'result', 'snapshot' => []];
+        });
+
+        $auditor = new Auditor($bridge, new ReportRenderer());
+        $result = $auditor->audit($job);
+
+        $this->assertSame(['score' => ['afterScore' => 88]], $result['snapshot']);
+    }
 }

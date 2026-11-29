@@ -179,3 +179,50 @@ test("bridge audit terminates cleanly when receiving SIGTERM abort signal", asyn
     if (proc.exitCode === null && proc.signalCode === null) proc.kill("SIGKILL");
   }
 });
+
+test("bridge audit flushes large (>256 KB) JSON result payload completely before exiting", async () => {
+  const apiUrl = new URL("../src/api/index.mjs", import.meta.url).href;
+  const bootstrap = `
+    import { registerHooks } from "node:module";
+    registerHooks({
+      load(url, context, nextLoad) {
+        if (url !== ${JSON.stringify(apiUrl)}) return nextLoad(url, context);
+        return { format: "module", shortCircuit: true, source: \`
+          export async function auditUrl({ onProgress }) {
+            await onProgress?.({ progress: 94, stage: "Artefak utama selesai dibuat" });
+            return {
+              ok: true,
+              snapshot: { formatVersion: 1, padding: "x".repeat(300 * 1024) },
+              files: { dir: null, names: {} },
+            };
+          }
+        \` };
+      }
+    });
+  `;
+  const proc = spawn(process.execPath, [
+    "--import", `data:text/javascript,${encodeURIComponent(bootstrap)}`,
+    BRIDGE_SCRIPT, "audit",
+  ], { stdio: ["pipe", "pipe", "pipe"] });
+
+  const chunks = [];
+  let stderr = "";
+  proc.stdout.on("data", (chunk) => chunks.push(chunk));
+  proc.stderr.on("data", (chunk) => { stderr += chunk.toString(); });
+
+  const closed = new Promise((resolve, reject) => {
+    proc.once("error", reject);
+    proc.once("close", (code, signal) => resolve({ code, signal }));
+  });
+
+  proc.stdin.end(JSON.stringify({ id: "large-payload-test", url: "https://example.com", artifactDir: null }));
+  const result = await closed;
+
+  assert.equal(result.code, 0, stderr);
+  assert.equal(result.signal, null);
+  const stdout = Buffer.concat(chunks).toString("utf8");
+  const lines = stdout.trim().split("\n").map((line) => JSON.parse(line));
+  const finalEvent = lines[lines.length - 1];
+  assert.equal(finalEvent.type, "result");
+  assert.equal(finalEvent.snapshot.padding.length, 300 * 1024);
+});

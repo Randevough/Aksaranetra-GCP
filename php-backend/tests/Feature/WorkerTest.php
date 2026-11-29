@@ -383,4 +383,62 @@ class WorkerTest extends TestCase
         $this->assertSame('completed', $store->getJob('multi-timeout-check')?->status);
         $store->close();
     }
+
+    public function test_maps_process_timed_out_and_unexpected_errors_accurately(): void
+    {
+        [$root, $store, $add] = $this->createFixture();
+        $add('proc-timeout');
+
+        $fakeAuditor = new FakeAuditor();
+        $fakeAuditor->setHandler(function () {
+            $proc = new \Symfony\Component\Process\Process(['node', '-e', 'setTimeout(()=>{}, 1000)'], null, null, null, 0.1);
+            throw new \Symfony\Component\Process\Exception\ProcessTimedOutException(
+                $proc,
+                \Symfony\Component\Process\Exception\ProcessTimedOutException::TYPE_GENERAL
+            );
+        });
+
+        $worker = new AuditWorker(store: $store, auditor: $fakeAuditor, timeoutMs: 10000);
+        $worker->processNext();
+
+        $timedOutJob = $store->getJob('proc-timeout');
+        $this->assertSame('failed', $timedOutJob?->status);
+        $this->assertSame('audit-timeout', $timedOutJob?->errorCode);
+
+        $add('unexpected-err');
+        $fakeAuditor->setHandler(function () {
+            throw new \RuntimeException('Unexpected failure');
+        });
+        $worker->processNext();
+
+        $errJob = $store->getJob('unexpected-err');
+        $this->assertSame('failed', $errJob?->status);
+        $this->assertSame('internal-error', $errJob?->errorCode);
+        $store->close();
+    }
+
+    public function test_wraps_gcs_publish_failure_as_gcs_publish_failed(): void
+    {
+        [$root, $store, $add] = $this->createFixture();
+        $job = $add('gcs-fail');
+        mkdir($job->artifactDir, 0777, true);
+        file_put_contents($job->artifactDir . DIRECTORY_SEPARATOR . 'reader.html', '<html>ok</html>');
+
+        $mock = new \GuzzleHttp\Handler\MockHandler([
+            new \GuzzleHttp\Psr7\Response(503, [], 'GCS Unavailable'),
+        ]);
+        $client = new \GuzzleHttp\Client(['handler' => \GuzzleHttp\HandlerStack::create($mock)]);
+        $gcs = new \App\Services\GcsArtifacts('private-bucket', 'project-id', $client, fn () => 'token');
+
+        $fakeAuditor = new FakeAuditor();
+        $fakeAuditor->setHandler(fn () => ['snapshot' => ['ok' => true], 'artifacts' => []]);
+
+        $worker = new AuditWorker(store: $store, auditor: $fakeAuditor, timeoutMs: 10000, concurrency: 1, gcs: $gcs);
+        $worker->processNext();
+
+        $failed = $store->getJob('gcs-fail');
+        $this->assertSame('failed', $failed?->status);
+        $this->assertSame('gcs-publish-failed', $failed?->errorCode);
+        $store->close();
+    }
 }

@@ -44,7 +44,7 @@ export const CONTEXT_OPTIONS = Object.freeze({
 });
 
 export const DEFAULT_TIMEOUTS = Object.freeze({
-  navigationTimeoutMs: 25_000,
+  navigationTimeoutMs: 40_000,
   domTimeoutMs: 15_000,
   settleTimeoutMs: 15_000,
 });
@@ -76,7 +76,9 @@ const CONTAINER_LAUNCH_ARGS = [
   "--mute-audio",
   "--no-first-run",
   "--renderer-process-limit=1",
-  "--js-flags=--max-old-space-size=160",
+  "--js-flags=--max-old-space-size=320",
+  "--disk-cache-size=1",
+  "--media-cache-size=1",
 ];
 
 export function resolveLaunchArgs(extraArgs = []) {
@@ -917,5 +919,5 @@ export async function renderPdf({ html, outputPath, signal = null }) {
       preferCSSPageSize: true,
     });
     return outputPath;
-  }, { signal });
+  }, { signal, pool: false });
 }

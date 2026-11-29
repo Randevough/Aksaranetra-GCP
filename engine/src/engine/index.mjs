@@ -188,30 +188,36 @@ export async function remediatePage({
   let wideRegression = { rules: {}, worsened: [], newViolationRules: [], clean: true };
 
   if (runWideScan !== false && page && typeof page.evaluate === "function") {
-    wideAfterAxe = await runWideAxe(page);
-    if (axeResult) {
-      wideRegression = createRegressionReport(axeResult, wideAfterAxe);
+    if (fixed.length === 0) {
+      // Skip expensive in-page wide axe scan when no patches remain active;
+      // DOM matches the pre-remediation baseline.
+      wideAfterAxe = axeResult;
+    } else {
+      wideAfterAxe = await runWideAxe(page);
+      if (axeResult) {
+        wideRegression = createRegressionReport(axeResult, wideAfterAxe);
 
-      if (rollbackOnRegression && !wideRegression.clean && fixed.length) {
-        const badSelectors = regressionSelectors(wideRegression, wideAfterAxe);
-        const implicated = fixed.filter((record) => badSelectors.has(record.selector));
+        if (rollbackOnRegression && !wideRegression.clean && fixed.length) {
+          const badSelectors = regressionSelectors(wideRegression, wideAfterAxe);
+          const implicated = fixed.filter((record) => badSelectors.has(record.selector));
 
-        if (implicated.length) {
-          for (const imp of implicated) {
-            await rollbackSingleRecord(page, imp);
-            rolledBackRecords.push(imp);
-            changes.fixed = changes.fixed.filter((f) => f !== imp);
-            changes.skipped.push({
-              ...imp,
-              status: "skipped",
-              reason: "Rolled back due to wide WCAG regression at target selector",
-            });
+          if (implicated.length) {
+            for (const imp of implicated) {
+              await rollbackSingleRecord(page, imp);
+              rolledBackRecords.push(imp);
+              changes.fixed = changes.fixed.filter((f) => f !== imp);
+              changes.skipped.push({
+                ...imp,
+                status: "skipped",
+                reason: "Rolled back due to wide WCAG regression at target selector",
+              });
+            }
+            fixed = changes.fixed;
+            after = await runTargetedAxe(page, supportedRules);
+            metrics = createMetrics(targetedBefore, after, supportedRules);
+            wideAfterAxe = await runWideAxe(page);
+            wideRegression = createRegressionReport(axeResult, wideAfterAxe);
           }
-          fixed = changes.fixed;
-          after = await runTargetedAxe(page, supportedRules);
-          metrics = createMetrics(targetedBefore, after, supportedRules);
-          wideAfterAxe = await runWideAxe(page);
-          wideRegression = createRegressionReport(axeResult, wideAfterAxe);
         }
       }
     }

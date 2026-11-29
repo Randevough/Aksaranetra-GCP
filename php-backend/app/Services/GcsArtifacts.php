@@ -16,7 +16,7 @@ class GcsArtifacts
         public readonly string $project,
         private readonly ClientInterface $http,
         private readonly mixed $tokenProvider = null,
-        public readonly int $timeoutSeconds = 20
+        public readonly int $timeoutSeconds = 45
     ) {}
 
     private function getBearerToken(): string
@@ -63,21 +63,7 @@ class GcsArtifacts
                 default => 'application/octet-stream',
             };
 
-            $url = sprintf(
-                '%s/upload/storage/v1/b/%s/o?uploadType=media&name=%s&ifGenerationMatch=0',
-                self::BASE_URI,
-                rawurlencode($this->bucket),
-                rawurlencode($storagePath)
-            );
-
-            $this->http->request('POST', $url, [
-                'headers' => [
-                    'Authorization' => 'Bearer ' . $this->getBearerToken(),
-                    'Content-Type' => $mime,
-                ],
-                'body' => (string) file_get_contents($fullPath),
-                'timeout' => $this->timeoutSeconds,
-            ]);
+            $this->uploadFile($storagePath, $fullPath, $mime);
 
             $manifest[$name] = [
                 'path' => $storagePath,
@@ -115,6 +101,13 @@ class GcsArtifacts
         }
 
         $storagePath = sprintf('jobs/%s/early-%s/before.png', $jobId, $attemptId);
+        $this->uploadFile($storagePath, $localFilePath, 'image/png');
+
+        return $storagePath;
+    }
+
+    private function uploadFile(string $storagePath, string $localFilePath, string $contentType): void
+    {
         $url = sprintf(
             '%s/upload/storage/v1/b/%s/o?uploadType=media&name=%s&ifGenerationMatch=0',
             self::BASE_URI,
@@ -122,16 +115,25 @@ class GcsArtifacts
             rawurlencode($storagePath)
         );
 
-        $this->http->request('POST', $url, [
-            'headers' => [
-                'Authorization' => 'Bearer ' . $this->getBearerToken(),
-                'Content-Type' => 'image/png',
-            ],
-            'body' => (string) file_get_contents($localFilePath),
-            'timeout' => $this->timeoutSeconds,
-        ]);
+        $stream = fopen($localFilePath, 'rb');
+        if ($stream === false) {
+            throw new RuntimeException('Unable to open artifact for upload: ' . $localFilePath);
+        }
 
-        return $storagePath;
+        try {
+            $this->http->request('POST', $url, [
+                'headers' => [
+                    'Authorization' => 'Bearer ' . $this->getBearerToken(),
+                    'Content-Type' => $contentType,
+                ],
+                'body' => $stream,
+                'timeout' => $this->timeoutSeconds,
+            ]);
+        } finally {
+            if (is_resource($stream)) {
+                fclose($stream);
+            }
+        }
     }
 
     public function readEarlyPreview(string $jobId, string $attemptId): string

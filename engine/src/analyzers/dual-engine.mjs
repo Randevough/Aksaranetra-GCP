@@ -195,12 +195,16 @@ export async function runIbmAce(page) {
         });
       }
 
-      return {
+      const out = {
         available: true,
         results: entries,
         ruleMeta,
         nls: report?.nls || {},
       };
+      try {
+        delete window.ace;
+      } catch {}
+      return out;
     });
 
     if (!raw?.available) {

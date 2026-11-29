@@ -36,7 +36,7 @@ class GcsArtifactsTest extends TestCase
             $this->assertStringContainsString('ifGenerationMatch=0', (string) $request->getUri());
             $this->assertStringContainsString('attempt-1', urldecode((string) $request->getUri()));
             $this->assertStringNotContainsString('predefinedAcl', (string) $request->getUri());
-            $this->assertSame(20, $history[0]['options']['timeout']);
+            $this->assertSame(45, $history[0]['options']['timeout']);
         } finally { @unlink($dir . '/reader.html'); @rmdir($dir); }
     }
 

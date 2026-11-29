@@ -8,6 +8,7 @@ use App\Exceptions\AuditCancelledException;
 use App\Exceptions\AuditFailedException;
 use App\Exceptions\AuditTimeoutException;
 use App\Models\AuditJob;
+use Symfony\Component\Process\Exception\ProcessTimedOutException;
 use Throwable;
 
 class AuditWorker implements AuditWorkerInterface
@@ -188,7 +189,25 @@ class AuditWorker implements AuditWorkerInterface
                 $publishedToGcs = false;
                 if ($this->gcs !== null && is_dir($job->artifactDir)) {
                     $attemptKey = 'attempt-' . $job->attempts . '-' . ($job->leaseToken ?? '1');
-                    $manifest = $this->gcs->publish($job->id, $attemptKey, $job->artifactDir, $ownsLease);
+                    try {
+                        $manifest = $this->gcs->publish($job->id, $attemptKey, $job->artifactDir, $ownsLease);
+                    } catch (Throwable $gcsError) {
+                        if ($leaseLost || !$ownsLease()) {
+                            return;
+                        }
+                        error_log(sprintf(
+                            '[AuditWorker] job=%s gcs-publish-failed %s: %s',
+                            $job->id,
+                            $gcsError::class,
+                            $gcsError->getMessage()
+                        ));
+                        throw new AuditFailedException(
+                            'gcs-publish-failed',
+                            'Mengunggah artefak hasil audit',
+                            'Gagal mengunggah artefak hasil audit: ' . ($gcsError->getMessage() ?: $gcsError::class),
+                            $gcsError
+                        );
+                    }
                     $result['manifest'] = $manifest;
                     $publishedToGcs = true;
                 }
@@ -206,7 +225,7 @@ class AuditWorker implements AuditWorkerInterface
                 return;
             }
 
-            if ($timedOut || ($error instanceof AuditTimeoutException)) {
+            if ($timedOut || ($error instanceof AuditTimeoutException) || ($error instanceof ProcessTimedOutException)) {
                 $this->store->fail($job->id, [
                     'code' => 'audit-timeout',
                     'message' => 'Audit melewati batas ' . (int) round($effectiveTimeoutMs / 1000) . ' detik.',
@@ -216,9 +235,17 @@ class AuditWorker implements AuditWorkerInterface
                 $this->store->cancelRunning($job->id, $job->leaseToken);
                 $this->deleteArtifactDir($job->artifactDir);
             } else {
-                $code = ($error instanceof AuditFailedException) ? $error->errorCode : ($error->getCode() ?: 'audit-failed');
-                if (is_int($code)) {
-                    $code = 'audit-failed';
+                if ($error instanceof AuditFailedException) {
+                    $code = $error->errorCode;
+                } else {
+                    error_log(sprintf(
+                        '[AuditWorker] job=%s unexpected %s: %s',
+                        $job->id,
+                        $error::class,
+                        $error->getMessage()
+                    ));
+                    $rawCode = $error->getCode();
+                    $code = (is_string($rawCode) && $rawCode !== '') ? $rawCode : 'internal-error';
                 }
                 $message = $error->getMessage() ?: 'Audit gagal.';
 

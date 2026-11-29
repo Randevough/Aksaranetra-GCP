@@ -68,9 +68,11 @@ RUN cd php-backend && composer dump-autoload --optimize --no-dev
 # 10. Create non-root user (matching UID 1000 standard)
 RUN groupadd -g 1000 aksara && useradd -u 1000 -g aksara -m -s /bin/bash aksara
 
-# 11. Prepare /data volume and app directories with proper non-root permissions
+# 11. Prepare /data volume, PHP prod INI, and app directories with proper non-root permissions
 ENV BACKEND_DATA_DIR=/data
-RUN mkdir -p /data \
+RUN printf "memory_limit=128M\nopcache.enable=1\nopcache.memory_consumption=64\nopcache.validate_timestamps=0\n" \
+    > /usr/local/etc/php/conf.d/aksaranetra.ini \
+    && mkdir -p /data \
     /app/php-backend/storage/framework/cache/data \
     /app/php-backend/storage/framework/sessions \
     /app/php-backend/storage/framework/views \
@@ -85,7 +87,7 @@ ENV APP_ENV=production
 ENV APP_DEBUG=false
 ENV HOST=0.0.0.0
 ENV PORT=8787
-ENV NODE_OPTIONS=--max-old-space-size=192
+ENV NODE_OPTIONS=--max-old-space-size=384
 ENV CHROMIUM_LOW_RESOURCE_MODE=1
 
 EXPOSE 8787

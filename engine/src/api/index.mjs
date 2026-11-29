@@ -140,6 +140,8 @@ export const FAILURE_MESSAGES = Object.freeze({
     "Halaman tidak membalas dengan status berhasil, jadi ini bukan audit yang sah. Isi halaman error tidak dihitung.",
   "audit-failed":
     "Audit halaman gagal di tengah jalan. Halaman mungkin terlalu lambat atau berubah saat sedang diperiksa.",
+  "target-timeout":
+    "Halaman tujuan melewati batas waktu pemuatan sebelum audit selesai.",
   "serialize-failed":
     "Gagal menyusun tampilan hasil dari halaman itu. Snapshot tidak dibuat karena isinya akan setengah jadi.",
   "snapshot-failed": "Gagal menyusun data hasil akhir.",
@@ -452,7 +454,12 @@ export async function auditUrl({
         });
       } catch (error) {
         const detail = errorDetail(error);
-        const code = /^HTTP /.test(detail) ? "status-not-ok" : "audit-failed";
+        let code = "audit-failed";
+        if (/^HTTP /.test(detail)) {
+          code = "status-not-ok";
+        } else if (error?.name === "TimeoutError") {
+          code = "target-timeout";
+        }
         return failure(STAGES.audit, code, detail);
       } finally {
         guard?.finishHydration?.();
@@ -487,34 +494,10 @@ export async function auditUrl({
         ]),
       ];
 
-      let snapshot;
-      try {
-        telemetry.setStep("report", "running");
-        const compliance = buildComplianceReport({
-          report: audited.report,
-          wcagBefore: audited.artifacts?.wcagBefore,
-          wcagAfter: audited.artifacts?.wcagAfter,
-          issueBoundingBoxes: audited.report?.issueBoundingBoxes,
-        });
-
-        const primaryPageUrl = audited.report?.page?.finalUrl || target;
-        const crawledPages = [
-          {
-            url: primaryPageUrl,
-            title: audited.report?.page?.title || "",
-            beforeScore: compliance.score.beforeScore,
-            afterScore: compliance.score.afterScore,
-            issuesCount: compliance.issues.length,
-            status: "completed",
-            error: null,
-          },
-        ];
-        const completedAudits = [
-          { url: primaryPageUrl, issues: compliance.issues },
-        ];
-
-        if (crawlConfig.mode === "multi" && crawlConfig.requestedMaxPages > 1) {
-          const secondary = await crawlSecondaryPages({
+      let secondary = null;
+      if (crawlConfig.mode === "multi" && crawlConfig.requestedMaxPages > 1) {
+        try {
+          secondary = await crawlSecondaryPages({
             page,
             primaryHostname: hostname,
             candidateUrls: discovered?.internalUrls || [],
@@ -528,75 +511,25 @@ export async function auditUrl({
             onProgress,
             telemetry,
           });
-          crawledPages.push(...secondary.pages);
-          completedAudits.push(...secondary.completedAudits);
           for (const pdf of secondary.collectedPdfUrls || []) {
             if (pdf && !discoveredPdfUrls.includes(pdf)) {
               discoveredPdfUrls.push(pdf);
             }
           }
+        } catch (error) {
+          if (error?.name === "AbortError") throw error;
+          telemetry.setStep("report", "warning", "snapshot-failed");
+          return failure(STAGES.buildSnapshot, "snapshot-failed", errorDetail(error));
         }
-
-        const multiPage = buildMultiPageSummary({
-          mode: crawlConfig.mode,
-          requestedMaxPages: crawlConfig.requestedMaxPages,
-          pages: crawledPages,
-        });
-        const clusters = buildIssueClusters(completedAudits);
-
-        await progress(86, "Menyusun laporan audit");
-
-        const enginesUsed =
-          audited.report?.enginesUsed ?? audited.enginesUsed ?? compliance.enginesUsed;
-        const mobileAudit = audited.report?.mobileAudit ?? audited.mobileAudit;
-        const detectors = audited.report?.detectors ?? audited.detectors;
-
-        snapshot = {
-          ...createSnapshot({
-            id: siteId,
-            report: audited.report,
-            patchedPage: views.patchedPage,
-            readerView: views.readerView,
-            origin,
-            enginesUsed,
-            mobileAudit,
-            detectors,
-            multiPage,
-            clusters,
-          }),
-          guard,
-          readerGuarantees: guaranteesForSnapshot(),
-          decisions: summarizeDecisions(audited.report),
-          score: compliance.score,
-          severity: compliance.severity,
-          regulations: compliance.regulations,
-          issues: compliance.issues,
-        };
-      } catch (error) {
-        if (error?.name === "AbortError") throw error;
-        telemetry.setStep("report", "warning", "snapshot-failed");
-        return failure(STAGES.buildSnapshot, "snapshot-failed", errorDetail(error));
-      }
-
-      // Langkah 10. Validasi, dengan menyebut bagian mana yang belum ada.
-      const validation = validateSnapshot(snapshot);
-      if (!validation.ok) {
-        telemetry.setStep("report", "warning", "snapshot-incomplete");
-        return failure(
-          STAGES.validate,
-          "snapshot-incomplete",
-          `bagian yang belum ada: ${validation.missing.join(", ")}`,
-          { missing: validation.missing },
-        );
       }
 
       return {
         ok: true,
-        snapshot,
-        report: audited.report,
-        artifacts: audited.artifacts,
+        guard,
+        audited,
         views,
         discoveredPdfUrls,
+        secondary,
       };
     }, { signal, hostResolverRules });
   } catch (error) {
@@ -607,6 +540,101 @@ export async function auditUrl({
   }
 
   if (!outcome?.ok) return outcome;
+
+  // Assemble compliance + snapshot after Chromium closes to reduce peak RSS.
+  let snapshot;
+  try {
+    telemetry.setStep("report", "running");
+    const compliance = buildComplianceReport({
+      report: outcome.audited.report,
+      wcagBefore: outcome.audited.artifacts?.wcagBefore,
+      wcagAfter: outcome.audited.artifacts?.wcagAfter,
+      issueBoundingBoxes: outcome.audited.report?.issueBoundingBoxes,
+    });
+
+    const primaryPageUrl = outcome.audited.report?.page?.finalUrl || target;
+    const crawledPages = [
+      {
+        url: primaryPageUrl,
+        title: outcome.audited.report?.page?.title || "",
+        beforeScore: compliance.score.beforeScore,
+        afterScore: compliance.score.afterScore,
+        issuesCount: compliance.issues.length,
+        status: "completed",
+        error: null,
+      },
+    ];
+    const completedAudits = [
+      { url: primaryPageUrl, issues: compliance.issues },
+    ];
+
+    if (outcome.secondary) {
+      crawledPages.push(...outcome.secondary.pages);
+      completedAudits.push(...outcome.secondary.completedAudits);
+    }
+
+    const multiPage = buildMultiPageSummary({
+      mode: crawlConfig.mode,
+      requestedMaxPages: crawlConfig.requestedMaxPages,
+      pages: crawledPages,
+    });
+    const clusters = buildIssueClusters(completedAudits);
+
+    await progress(86, "Menyusun laporan audit");
+
+    const enginesUsed =
+      outcome.audited.report?.enginesUsed ??
+      outcome.audited.enginesUsed ??
+      compliance.enginesUsed;
+    const mobileAudit =
+      outcome.audited.report?.mobileAudit ?? outcome.audited.mobileAudit;
+    const detectors =
+      outcome.audited.report?.detectors ?? outcome.audited.detectors;
+
+    snapshot = {
+      ...createSnapshot({
+        id: siteId,
+        report: outcome.audited.report,
+        patchedPage: outcome.views.patchedPage,
+        readerView: outcome.views.readerView,
+        origin,
+        enginesUsed,
+        mobileAudit,
+        detectors,
+        multiPage,
+        clusters,
+      }),
+      guard: outcome.guard,
+      readerGuarantees: guaranteesForSnapshot(),
+      decisions: summarizeDecisions(outcome.audited.report),
+      score: compliance.score,
+      severity: compliance.severity,
+      regulations: compliance.regulations,
+      issues: compliance.issues,
+    };
+  } catch (error) {
+    if (error?.name === "AbortError") {
+      return failure(STAGES.buildSnapshot, "audit-failed", errorDetail(error));
+    }
+    telemetry.setStep("report", "warning", "snapshot-failed");
+    return failure(STAGES.buildSnapshot, "snapshot-failed", errorDetail(error));
+  }
+
+  // Langkah 10. Validasi, dengan menyebut bagian mana yang belum ada.
+  const validation = validateSnapshot(snapshot);
+  if (!validation.ok) {
+    telemetry.setStep("report", "warning", "snapshot-incomplete");
+    return failure(
+      STAGES.validate,
+      "snapshot-incomplete",
+      `bagian yang belum ada: ${validation.missing.join(", ")}`,
+      { missing: validation.missing },
+    );
+  }
+
+  outcome.snapshot = snapshot;
+  outcome.report = outcome.audited.report;
+  outcome.artifacts = outcome.audited.artifacts;
 
   if (outcome.discoveredPdfUrls?.length > 0) {
     await progress(89, "Mengaudit dokumen PDF tertaut");

@@ -74,6 +74,7 @@ class BridgeClient implements BridgeClientInterface
         );
 
         $buffer = '';
+        $stderr = '';
         $result = null;
 
         $parseLine = function (string $line) use (&$result, $onProgress): void {
@@ -102,8 +103,9 @@ class BridgeClient implements BridgeClientInterface
             }
         };
 
-        $process->start(function ($type, $out) use (&$buffer, $parseLine): void {
+        $process->start(function ($type, $out) use (&$buffer, &$stderr, $parseLine): void {
             if ($type === Process::ERR) {
+                $stderr .= $out;
                 return;
             }
             $buffer .= $out;
@@ -135,13 +137,24 @@ class BridgeClient implements BridgeClientInterface
         }
 
         if ($result === null) {
+            $context = $this->formatFailureContext($process, $stderr);
+            error_log("[BridgeClient] audit job={$id} exited without result ({$context})");
             if (!$process->isSuccessful()) {
-                throw new AuditFailedException('bridge-failed', null, 'Bridge process exited unexpectedly: ' . $process->getErrorOutput());
+                throw new AuditFailedException('bridge-failed', null, 'Bridge process exited unexpectedly: ' . $context);
             }
-            throw new AuditFailedException('bridge-failed', null, 'Bridge process completed without emitting a result or error.');
+            throw new AuditFailedException('bridge-failed', null, 'Bridge process completed without emitting a result or error. ' . $context);
         }
 
         if (($result['type'] ?? '') === 'error') {
+            $truncatedErr = $this->truncateStderr($stderr !== '' ? $stderr : $process->getErrorOutput());
+            if ($truncatedErr !== '') {
+                error_log(sprintf(
+                    '[BridgeClient] audit job=%s returned error=%s (%s)',
+                    $id,
+                    (string) ($result['code'] ?? 'audit-failed'),
+                    $this->formatFailureContext($process, $stderr)
+                ));
+            }
             throw new AuditFailedException(
                 (string) ($result['code'] ?? 'audit-failed'),
                 $result['stage'] ?? null,
@@ -150,6 +163,38 @@ class BridgeClient implements BridgeClientInterface
         }
 
         return $result;
+    }
+
+    private function formatFailureContext(Process $process, string $capturedStderr): string
+    {
+        $parts = [];
+        $exitCode = $process->getExitCode();
+        if ($exitCode !== null) {
+            $parts[] = 'exit=' . $exitCode;
+        }
+        if ($process->hasBeenSignaled()) {
+            $parts[] = 'signal=' . $process->getTermSignal();
+        }
+        $rawErr = trim($capturedStderr !== '' ? $capturedStderr : $process->getErrorOutput());
+        $truncated = $this->truncateStderr($rawErr);
+        if ($truncated !== '') {
+            $parts[] = 'stderr=' . $truncated;
+        }
+
+        return $parts !== [] ? implode(', ', $parts) : 'no diagnostic output';
+    }
+
+    private function truncateStderr(string $stderr, int $maxLength = 500): string
+    {
+        $trimmed = trim($stderr);
+        if ($trimmed === '') {
+            return '';
+        }
+        if (strlen($trimmed) <= $maxLength) {
+            return $trimmed;
+        }
+
+        return substr($trimmed, 0, $maxLength) . '...[truncated]';
     }
 
     public function renderPdf(
