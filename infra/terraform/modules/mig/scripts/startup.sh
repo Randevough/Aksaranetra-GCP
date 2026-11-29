@@ -60,6 +60,14 @@ fi
 
 systemctl enable --now docker
 
+# 1b. Install and enable Google Cloud Ops Agent idempotently
+if ! systemctl is-active --quiet google-cloud-ops-agent; then
+  curl -sSO https://dl.google.com/cloudagents/add-google-cloud-ops-agent-repo.sh
+  bash add-google-cloud-ops-agent-repo.sh --also-install
+  rm -f add-google-cloud-ops-agent-repo.sh
+  systemctl enable --now google-cloud-ops-agent
+fi
+
 # 2. Authenticate Docker against Google Artifact Registry
 if command -v gcloud >/dev/null 2>&1; then
   gcloud auth configure-docker "$${AR_HOST}" --quiet
@@ -70,7 +78,13 @@ else
   echo "$${ACCESS_TOKEN}" | docker login -u oauth2accesstoken --password-stdin "https://$${AR_HOST}"
 fi
 
-# 3. Write production backend.env with strict permissions
+# 3. Query GCE metadata & write production backend.env with strict permissions
+INSTANCE_NAME="$(curl -fsS -H 'Metadata-Flavor: Google' \
+  'http://metadata.google.internal/computeMetadata/v1/instance/name' || hostname)"
+ZONE_FULL="$(curl -fsS -H 'Metadata-Flavor: Google' \
+  'http://metadata.google.internal/computeMetadata/v1/instance/zone' || echo 'unknown')"
+INSTANCE_ZONE="$${ZONE_FULL##*/}"
+
 mkdir -p "$${APP_DIR}"
 cat <<'EOF_ENV' > "$${APP_DIR}/backend.env"
 APP_NAME=AksaraNetra
@@ -79,7 +93,7 @@ APP_DEBUG=false
 APP_URL=https://${domain_name}
 HOST=0.0.0.0
 PORT=8787
-FRONTEND_ORIGINS=https://${domain_name},http://${domain_name},http://localhost:3000
+FRONTEND_ORIGINS=https://${domain_name}
 BACKEND_SECRET=${backend_secret}
 BACKEND_DATA_DIR=/data
 TRUST_PROXY=1
@@ -102,6 +116,11 @@ GCS_BUCKET=aksaranetra-artifacts-${project_id}
 GOOGLE_CLOUD_PROJECT=${project_id}
 EOF_ENV
 
+cat <<EOF_META >> "$${APP_DIR}/backend.env"
+AKSARA_INSTANCE_NAME=$${INSTANCE_NAME}
+AKSARA_INSTANCE_ZONE=$${INSTANCE_ZONE}
+EOF_META
+
 chmod 600 "$${APP_DIR}/backend.env"
 
 # 4. Write Docker Compose v2 stack manifest
@@ -116,7 +135,9 @@ services:
       - ./backend.env
     volumes:
       - aksara_data:/data
-    shm_size: "1gb"
+    shm_size: "128m"
+    mem_limit: "2304m"
+    memswap_limit: "3328m"
     networks:
       - aksaranetra-net
     logging:
@@ -136,6 +157,8 @@ services:
       - aksara_data:/data
     ports:
       - "0.0.0.0:8787:8787"
+    mem_limit: "384m"
+    memswap_limit: "512m"
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8787/health || exit 1"]
       interval: 10s
@@ -156,10 +179,10 @@ services:
     restart: unless-stopped
     environment:
       - NODE_ENV=production
-      - NEXT_PUBLIC_BACKEND_URL=/api
-      - NEXT_PUBLIC_AUDIT_API_URL=/api
     ports:
       - "0.0.0.0:3000:3000"
+    mem_limit: "320m"
+    memswap_limit: "448m"
     depends_on:
       - backend-api
     healthcheck:

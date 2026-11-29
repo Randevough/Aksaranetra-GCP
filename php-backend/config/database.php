@@ -15,7 +15,7 @@ return [
             'charset' => 'utf8',
             'prefix' => '',
             'search_path' => 'public',
-            'sslmode' => env('DB_SSLMODE', 'prefer'),
+            'sslmode' => env('DB_SSLMODE', 'require'),
             'sslrootcert' => env('DB_SSLROOTCERT'),
         ],
         'sqlite' => [

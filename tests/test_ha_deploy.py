@@ -1,61 +1,94 @@
-"""HA deploy contract and nested SSH shell regression; stdlib only."""
-import os
+"""RMIG HA deploy, VM bootstrap, and monitoring contracts; stdlib only."""
 from pathlib import Path
 import re
-import subprocess
-import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 class HaDeploy(unittest.TestCase):
-    def test_overlay(self):
-        path = ROOT / 'docker-compose.prod-ha.yml'
-        self.assertTrue(path.exists(), 'HA overlay missing')
-        text = path.read_text()
-        for service in ('backend-api', 'backend-worker'):
-            block = text.split(f'  {service}:\n')[1].split('\n  backend-')[0].split('\nvolumes:')[0]
-            for value in ('source: /etc/aksaranetra/server-ca.pem', 'target: /etc/aksaranetra/server-ca.pem', 'read_only: true', 'create_host_path: false'):
-                self.assertIn(value, block)
-        self.assertIn('  aksara_data:\n    name: aksaranetra_ha_scratch', text)
-        self.assertNotIn('image:', text)
-        self.assertNotIn('/home/', text)
+    def test_rmig_workflow_rollout(self):
+        workflow = (ROOT / ".github/workflows/deploy.yml").read_text()
+        self.assertIn("RMIG_NAME: aksaranetra-rmig", workflow)
+        self.assertIn("GCP_REGION:", workflow)
+        self.assertIn("gcloud compute instance-groups managed list-instances", workflow)
+        self.assertIn("--tunnel-through-iap", workflow)
+        self.assertIn("MIGRATION_APPROVED=1 aksaranetra-backend-api /app/php-backend/docker/entrypoint.sh migrate", workflow)
+        self.assertIn("gcloud compute instance-groups managed rolling-action replace", workflow)
+        self.assertIn("--max-surge=2", workflow)
+        self.assertIn("--max-unavailable=0", workflow)
+        self.assertIn("gcloud compute instance-groups managed wait-until", workflow)
+        self.assertIn("--stable", workflow)
 
-    def test_nested_shell_selects_same_files(self):
-        workflow = (ROOT / '.github/workflows/deploy.yml').read_text()
-        self.assertRegex(workflow, r'gcloud compute scp [^\n]*docker-compose.prod-ha.yml')
-        self.assertIn('if sudo grep -qx \\"HA_MODE=1\\" backend.env; then', workflow)
-        workflow = re.sub(r'^          ', '', workflow, flags=re.MULTILINE)
-        outer = workflow[workflow.index('-- "bash -c '):].removeprefix('-- ')
-        outer = re.sub(r'\$\{\{[^}]+\}\}', 'test', outer)
-        remote = subprocess.check_output(['bash', '-c', 'printf %s ' + outer], text=True)
-        for mode in ('HA_MODE=1', 'HA_MODE=0', 'HA_MODE=10', '#HA_MODE=1', 'XHA_MODE=1', ''):
-            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp:
-                home = Path(tmp)
-                app = home / 'aksaranetra'
-                app.mkdir()
-                (app / 'backend.env').write_text(mode + '\n')
-                bin_dir = home / 'bin'
-                bin_dir.mkdir()
-                for name, body in {
-                    'sudo': 'test "$1" != -H || shift; exec "$@"',
-                    'gcloud': 'printf token',
-                    'docker': 'printf "%s\\n" "$*" >> "$HOME/docker.log"; cat >/dev/null',
-                }.items():
-                    file = bin_dir / name
-                    file.write_text('#!/bin/sh\n' + body + '\n')
-                    file.chmod(0o755)
-                env = dict(os.environ, HOME=tmp, PATH=str(bin_dir) + ':' + os.environ['PATH'])
-                subprocess.run(['bash', '-c', remote], env=env, check=True, capture_output=True, text=True)
-                calls = (home / 'docker.log').read_text().splitlines()
-                compose = [line for line in calls if line.startswith('compose ')]
-                self.assertEqual(len(compose), 2)
-                files = 'compose -f docker-compose.prod.yml'
-                if mode == 'HA_MODE=1':
-                    files += ' -f docker-compose.prod-ha.yml'
-                self.assertEqual(compose, [files + ' pull', files + ' up -d --remove-orphans'])
+        for legacy in (
+            "aksaranetra-vm",
+            "VM_NAME",
+            "VM_ZONE",
+            "gcloud compute scp",
+            "Caddyfile",
+            "docker-compose.prod.yml",
+            "docker-compose.prod-ha.yml",
+        ):
+            self.assertNotIn(legacy, workflow)
+
+    def test_startup_ha_and_memory_contract(self):
+        startup = (ROOT / "infra/terraform/modules/mig/scripts/startup.sh").read_text()
+        for expected in (
+            "HA_MODE=1",
+            "RUN_MIGRATIONS=0",
+            "DB_CONNECTION=pgsql",
+            "DB_SSLMODE=${db_sslmode}",
+            "ARTIFACT_STORE=gcs",
+            "google-cloud-ops-agent",
+            "add-google-cloud-ops-agent-repo.sh --also-install",
+            "AKSARA_INSTANCE_NAME=",
+            "AKSARA_INSTANCE_ZONE=",
+            'shm_size: "128m"',
+        ):
+            self.assertIn(expected, startup)
+
+        self.assertNotIn('shm_size: "1gb"', startup)
+
+        service_limits = {
+            "backend-worker": ('"2304m"', '"3328m"'),
+            "backend-api": ('"384m"', '"512m"'),
+            "frontend": ('"320m"', '"448m"'),
+        }
+        for service, (mem, swap) in service_limits.items():
+            pattern = rf"  {service}:\n(?:    .*\n)*?    mem_limit: {re.escape(mem)}\n    memswap_limit: {re.escape(swap)}\n"
+            self.assertRegex(startup, pattern)
+
+    def test_monitoring_alignment(self):
+        main_tf = (ROOT / "infra/monitoring/main.tf").read_text()
+        variables_tf = (ROOT / "infra/monitoring/variables.tf").read_text()
+        tfvars = (ROOT / "infra/monitoring/terraform.tfvars.example").read_text()
+        alerts_tf = (ROOT / "infra/monitoring/alert_policies.tf").read_text()
+        deploy_sh = (ROOT / "infra/monitoring/deploy_monitoring.sh").read_text()
+
+        self.assertIn('content = "\\"ok\\":true"', main_tf)
+        self.assertNotIn('\\"status\\":\\"ok\\"', main_tf)
+        self.assertIn("var.vm_name_pattern", main_tf)
+        self.assertNotIn("vm_zone_a_name", main_tf)
+        self.assertNotIn("vm_zone_b_name", main_tf)
+
+        for text in (variables_tf, tfvars):
+            self.assertIn("aksaranetra-https-url-map", text)
+            self.assertIn("aksaranetra-pg16-ha", text)
+            self.assertIn("aksaranetra-node-.*", text)
+            self.assertNotIn("aksaranetra-url-map", text)
+            self.assertNotIn("aksaranetra-db", text)
+            self.assertNotIn("aksaranetra-vm", text)
+
+        for text in (alerts_tf, deploy_sh):
+            self.assertIn("aksaranetra-rmig", text)
+            self.assertIn("aksaranetra-node-*", text)
+            self.assertNotIn("aksaranetra-vm", text)
+
+        self.assertIn(
+            'gcloud compute instance-groups managed list-instances aksaranetra-rmig --region="${REGION}"',
+            deploy_sh,
+        )
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     unittest.main()

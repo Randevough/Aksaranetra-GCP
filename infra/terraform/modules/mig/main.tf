@@ -123,11 +123,6 @@ resource "google_compute_region_instance_group_manager" "rmig" {
     port = 8787
   }
 
-  named_port {
-    name = "http"
-    port = 80
-  }
-
   auto_healing_policies {
     health_check      = google_compute_region_health_check.autoheal.id
     initial_delay_sec = 300

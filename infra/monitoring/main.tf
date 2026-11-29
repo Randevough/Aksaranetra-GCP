@@ -92,7 +92,7 @@ resource "google_monitoring_uptime_check_config" "api_health" {
   }
 
   content_matchers {
-    content = "\"status\":\"ok\""
+    content = "\"ok\":true"
     matcher = "CONTAINS_STRING"
   }
 }
@@ -201,7 +201,7 @@ resource "google_monitoring_dashboard" "aksaranetra_observability" {
           width  = 6
           height = 4
           widget = {
-            title = "Compute Engine CPU Utilization (Zone A vs Zone B)"
+            title = "Compute Engine CPU Utilization (RMIG Nodes)"
             xyChart = {
               dataSets = [
                 {
@@ -209,7 +209,7 @@ resource "google_monitoring_dashboard" "aksaranetra_observability" {
                   legendTemplate = "$${metric.label.instance_name} ($${resource.label.zone})"
                   timeSeriesQuery = {
                     timeSeriesFilter = {
-                      filter = "metric.type=\"compute.googleapis.com/instance/cpu/utilization\" resource.type=\"gce_instance\" metric.label.\"instance_name\"=monitoring.regex.full_match(\"${var.vm_zone_a_name}|${var.vm_zone_b_name}\")"
+                      filter = "metric.type=\"compute.googleapis.com/instance/cpu/utilization\" resource.type=\"gce_instance\" metric.label.\"instance_name\"=monitoring.regex.full_match(\"${var.vm_name_pattern}\")"
                       aggregation = {
                         alignmentPeriod  = "60s"
                         perSeriesAligner = "ALIGN_MEAN"

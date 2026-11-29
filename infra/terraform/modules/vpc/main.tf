@@ -68,7 +68,7 @@ resource "google_compute_firewall" "allow_lb_health_checks" {
 
   allow {
     protocol = "tcp"
-    ports    = ["80", "3000", "8787"]
+    ports    = ["3000", "8787"]
   }
 }
 

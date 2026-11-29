@@ -16,22 +16,16 @@ variable "domain_name" {
   default     = "aksaranetra.rafifernanda.site"
 }
 
-variable "vm_zone_a_name" {
-  description = "Compute Engine instance name in asia-southeast2-a"
+variable "vm_name_pattern" {
+  description = "Regex pattern matching RMIG Compute Engine instance names for CPU monitoring"
   type        = string
-  default     = "aksaranetra-vm"
-}
-
-variable "vm_zone_b_name" {
-  description = "Compute Engine instance name in asia-southeast2-b"
-  type        = string
-  default     = "aksaranetra-vm-b"
+  default     = "aksaranetra-node-.*"
 }
 
 variable "cloudsql_instance_id" {
   description = "Cloud SQL PostgreSQL 16 Regional HA instance name"
   type        = string
-  default     = "aksaranetra-db"
+  default     = "aksaranetra-pg16-ha"
 }
 
 variable "cloudsql_max_connections" {
@@ -43,7 +37,7 @@ variable "cloudsql_max_connections" {
 variable "alb_url_map_name" {
   description = "GCP Global External HTTPS Load Balancer URL map name for metric scoping"
   type        = string
-  default     = "aksaranetra-url-map"
+  default     = "aksaranetra-https-url-map"
 }
 
 variable "sysadmin_email" {

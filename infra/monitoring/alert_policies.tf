@@ -42,7 +42,7 @@ resource "google_monitoring_alert_policy" "critical_ingress_failure" {
 
   documentation {
     mime_type = "text/markdown"
-    content   = "AksaraNetra `/api/health` failed synthetic checks from at least 2 global regions for over 1 minute. Verify Global HTTPS ALB backend health and both Compute Engine nodes (`aksaranetra-vm`, `aksaranetra-vm-b`)."
+    content   = "AksaraNetra `/api/health` failed synthetic checks from at least 2 global regions for over 1 minute. Verify Global HTTPS ALB backend health and Regional MIG nodes (`aksaranetra-rmig` / `aksaranetra-node-*`)."
   }
 }
 

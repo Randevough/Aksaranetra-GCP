@@ -29,16 +29,15 @@ echo "Authenticated as: ${ACTIVE_ACCOUNT} (Project: ${PROJECT_ID})"
 echo "[2/6] Enabling required GCP observability APIs..."
 gcloud services enable "${REQUIRED_APIS[@]}" --project="${PROJECT_ID}" --quiet
 
-echo "[3/6] Checking Google Cloud Ops Agent status on Compute Engine nodes..."
-for pair in "aksaranetra-vm:asia-southeast2-a" "aksaranetra-vm-b:asia-southeast2-b"; do
-  vm="${pair%%:*}"
-  zone="${pair##*:}"
-  if ! gcloud compute instances describe "${vm}" --zone="${zone}" --project="${PROJECT_ID}" >/dev/null 2>&1; then
-    echo "WARN: Instance ${vm} (${zone}) not found or inaccessible."
-  else
-    echo "Verified VM present: ${vm} (${zone}). Ensure google-cloud-ops-agent is active for memory metrics."
-  fi
-done
+echo "[3/6] Checking Regional MIG nodes (aksaranetra-rmig) for Google Cloud Ops Agent status..."
+RMIG_NODES="$(gcloud compute instance-groups managed list-instances aksaranetra-rmig --region="${REGION}" --project="${PROJECT_ID}" --format='value(instance.basename(),instanceStatus)' 2>/dev/null || true)"
+if [[ -z "${RMIG_NODES}" ]]; then
+  echo "WARN: No instances found in aksaranetra-rmig (${REGION}) or RMIG inaccessible."
+else
+  echo "Verified aksaranetra-rmig nodes (${REGION}):"
+  echo "${RMIG_NODES}"
+  echo "Ensure google-cloud-ops-agent is active on aksaranetra-node-* instances for memory metrics."
+fi
 
 if [[ ! -f "${TF_DIR}/terraform.tfvars" ]]; then
   echo "ERROR: ${TF_DIR}/terraform.tfvars missing. Create it with sysadmin_email and webhook_url." >&2

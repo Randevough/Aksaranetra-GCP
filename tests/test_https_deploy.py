@@ -1,5 +1,6 @@
-"""Deployment contract check; stdlib only. Use --head for RED baseline."""
+"""HTTPS edge, port-80 cleanup, and CI/CD deployment contract checks; stdlib only."""
 import pathlib
+import re
 import subprocess
 import sys
 import unittest
@@ -18,35 +19,43 @@ def source(path):
 
 
 class HttpsDeployment(unittest.TestCase):
-    def test_edge_and_storage(self):
-        compose = source("docker-compose.prod.yml")
-        self.assertIn('image: caddy:2-alpine', compose)
-        for value in ('"80:80"', '"443:443"', './Caddyfile:/etc/caddy/Caddyfile:ro', 'caddy_data:/data', 'caddy_config:/config', 'aksara_data:/data'):
-            self.assertIn(value, compose)
-        self.assertNotIn('"3000:3000"', compose)
-        self.assertNotIn('"8787:8787"', compose)
-        self.assertIn('FRONTEND_ORIGINS: https://aksaranetra.rafifernanda.site', compose)
-        self.assertNotIn('BACKEND_PUBLIC_URL', compose)
+    def test_edge_and_port_cleanup(self):
+        alb_tf = source("infra/terraform/modules/alb/main.tf")
+        self.assertIn('name            = "aksaranetra-https-url-map"', alb_tf)
+        self.assertIn('paths   = ["/api", "/api/*"]', alb_tf)
+        self.assertIn('path_prefix_rewrite = "/"', alb_tf)
 
-    def test_routing(self):
-        caddy = source("Caddyfile")
-        for value in ('aksaranetra.rafifernanda.site {', 'redir /api /api/ 308', 'handle_path /api/* {', 'reverse_proxy backend-api:8787', 'reverse_proxy frontend:3000'):
-            self.assertIn(value, caddy)
-        self.assertLess(caddy.index('handle_path'), caddy.index('reverse_proxy frontend'))
+        mig_tf = source("infra/terraform/modules/mig/main.tf")
+        self.assertIn('name = "frontend"', mig_tf)
+        self.assertIn("port = 3000", mig_tf)
+        self.assertIn('name = "api"', mig_tf)
+        self.assertIn("port = 8787", mig_tf)
+        self.assertNotIn('name = "http"', mig_tf)
+        self.assertNotIn("port = 80", mig_tf)
 
-    def test_workflow(self):
+        vpc_tf = source("infra/terraform/modules/vpc/main.tf")
+        self.assertIn('ports    = ["3000", "8787"]', vpc_tf)
+        self.assertNotIn('"80"', vpc_tf)
+
+    def test_startup_https_origins_and_frontend_env(self):
+        startup = source("infra/terraform/modules/mig/scripts/startup.sh")
+        self.assertIn("APP_URL=https://${domain_name}", startup)
+        self.assertIn("FRONTEND_ORIGINS=https://${domain_name}\n", startup)
+        self.assertNotIn("http://${domain_name}", startup)
+        self.assertNotIn("http://localhost:3000", startup)
+
+        frontend_block = startup.split("  frontend:\n")[1].split("\nvolumes:")[0]
+        self.assertIn("NODE_ENV=production", frontend_block)
+        self.assertNotIn("NEXT_PUBLIC_BACKEND_URL", frontend_block)
+        self.assertNotIn("NEXT_PUBLIC_AUDIT_API_URL", frontend_block)
+
+    def test_workflow_build_and_rmig_deploy(self):
         workflow = source(".github/workflows/deploy.yml")
-        self.assertIn('NEXT_PUBLIC_AUDIT_API_URL: /api', workflow)
-        self.assertNotIn('vars.NEXT_PUBLIC_AUDIT_API_URL', workflow)
+        self.assertIn("NEXT_PUBLIC_AUDIT_API_URL: /api", workflow)
+        self.assertNotIn("vars.NEXT_PUBLIC_AUDIT_API_URL", workflow)
         self.assertIn('--build-arg NEXT_PUBLIC_AUDIT_API_URL="$NEXT_PUBLIC_AUDIT_API_URL"', workflow)
-        self.assertIn('gcloud compute scp docker-compose.prod.yml Caddyfile docker-compose.prod-ha.yml ', workflow)
-        self.assertIn(':~/aksaranetra/ --project=${{ env.GCP_PROJECT }} --zone=', workflow)
-        self.assertNotIn('chmod 666', workflow)
-        self.assertIn('sudo -H docker login --username oauth2accesstoken --password-stdin', workflow)
-        self.assertIn('sudo -H env GAR_LOCATION=', workflow)
-        self.assertIn('if [ ! -f backend.env ]; then', workflow)
-        self.assertIn('BACKEND_SECRET=$(openssl rand -hex 32)', workflow)
-        self.assertNotIn('down -v', workflow)
+        self.assertIn("rolling-action replace aksaranetra-rmig", workflow)
+        self.assertNotRegex(workflow, r"gcloud compute (ssh|scp)[^\n]*aksaranetra-vm")
 
 
 if __name__ == "__main__":
