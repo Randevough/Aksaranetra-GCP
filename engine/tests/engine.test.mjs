@@ -15,8 +15,10 @@ import { createElementFingerprint } from "../src/shared/selector.mjs";
 import {
   CONTEXT_OPTIONS,
   DEFAULT_TIMEOUTS,
+  MAX_SCREENSHOT_HEIGHT_PX,
   auditPage,
   buildHostResolverRules,
+  captureBoundedScreenshot,
   dismissOverlays,
   settlePage,
   withBrowser,
@@ -1336,6 +1338,56 @@ test("settlePage locks once:false scroll-reveal elements that become visible dur
       assert.equal(result.tooltipRevealedAttr, null);
     },
   );
+});
+
+test("captureBoundedScreenshot uses fullPage: true even with clip in low-resource mode and captures beyond viewport height", async () => {
+  const prevEnv = process.env.CHROMIUM_LOW_RESOURCE_MODE;
+  process.env.CHROMIUM_LOW_RESOURCE_MODE = "1";
+
+  try {
+    const calls = [];
+    const mockPage = {
+      evaluate: async () => MAX_SCREENSHOT_HEIGHT_PX + 1500,
+      screenshot: async (opts) => {
+        calls.push(opts);
+        return Buffer.from("png");
+      },
+    };
+
+    await captureBoundedScreenshot(mockPage);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].fullPage, true);
+    assert.deepEqual(calls[0].clip, {
+      x: 0,
+      y: 0,
+      width: CONTEXT_OPTIONS.viewport.width,
+      height: MAX_SCREENSHOT_HEIGHT_PX,
+    });
+
+    await withPage(
+      `<!doctype html><html><body style="margin:0"><div style="height:${MAX_SCREENSHOT_HEIGHT_PX + 1200}px;background:linear-gradient(#111,#eee)">Tall page</div></body></html>`,
+      async (page) => {
+        await page.setViewportSize(CONTEXT_OPTIONS.viewport);
+        const png = await captureBoundedScreenshot(page);
+        assert.ok(Buffer.isBuffer(png));
+        assert.equal(png.subarray(1, 4).toString("ascii"), "PNG");
+        const pngWidth = png.readUInt32BE(16);
+        const pngHeight = png.readUInt32BE(20);
+        assert.equal(pngWidth, CONTEXT_OPTIONS.viewport.width);
+        assert.equal(
+          pngHeight,
+          MAX_SCREENSHOT_HEIGHT_PX,
+          `Expected bounded full-page height ${MAX_SCREENSHOT_HEIGHT_PX}, got ${pngHeight}`,
+        );
+      },
+    );
+  } finally {
+    if (prevEnv === undefined) {
+      delete process.env.CHROMIUM_LOW_RESOURCE_MODE;
+    } else {
+      process.env.CHROMIUM_LOW_RESOURCE_MODE = prevEnv;
+    }
+  }
 });
 
 

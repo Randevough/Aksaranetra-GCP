@@ -2,12 +2,15 @@
 
 import {
   useCallback,
+  useEffect,
   useMemo,
   useRef,
   useState,
   type CSSProperties,
+  type Dispatch,
   type KeyboardEvent,
   type PointerEvent as ReactPointerEvent,
+  type SetStateAction,
 } from "react";
 import { MoveHorizontal } from "lucide-react";
 import type { AuditIssue, PageReadiness, TabStop } from "@/lib/audit-api";
@@ -46,7 +49,56 @@ export default function VisualInspector({
   const [isDraggingCompare, setIsDraggingCompare] = useState(false);
   const [beforeBroken, setBeforeBroken] = useState(false);
   const [afterBroken, setAfterBroken] = useState(false);
+  const [beforeDims, setBeforeDims] = useState<{
+    url: string;
+    width: number;
+    height: number;
+  } | null>(null);
+  const [afterDims, setAfterDims] = useState<{
+    url: string;
+    width: number;
+    height: number;
+  } | null>(null);
   const compareStageRef = useRef<HTMLDivElement | null>(null);
+  const beforeImgRef = useRef<HTMLImageElement | null>(null);
+  const afterImgRef = useRef<HTMLImageElement | null>(null);
+
+  const syncImageDims = useCallback(
+    (
+      img: HTMLImageElement | null,
+      url: string | null | undefined,
+      setter: Dispatch<
+        SetStateAction<{ url: string; width: number; height: number } | null>
+      >,
+    ) => {
+      if (
+        !img ||
+        !url ||
+        !img.complete ||
+        img.naturalWidth <= 0 ||
+        img.naturalHeight <= 0
+      ) {
+        return;
+      }
+      setter((prev) =>
+        prev &&
+        prev.url === url &&
+        prev.width === img.naturalWidth &&
+        prev.height === img.naturalHeight
+          ? prev
+          : { url, width: img.naturalWidth, height: img.naturalHeight },
+      );
+    },
+    [],
+  );
+
+  useEffect(() => {
+    syncImageDims(beforeImgRef.current, beforeUrl, setBeforeDims);
+  }, [beforeUrl, syncImageDims]);
+
+  useEffect(() => {
+    syncImageDims(afterImgRef.current, afterUrl, setAfterDims);
+  }, [afterUrl, syncImageDims]);
 
   const updateSliderFromPointer = useCallback((clientX: number) => {
     const stage = compareStageRef.current;
@@ -84,11 +136,56 @@ export default function VisualInspector({
   });
 
   const stageWidth = readiness?.viewport?.width || 1280;
-  const stageHeight = readiness?.pageHeight || readiness?.viewport?.height || 800;
+  const rawPageHeight = readiness?.pageHeight || readiness?.viewport?.height || 800;
+
+  const activeBeforeDims = beforeDims?.url === beforeUrl ? beforeDims : null;
+  const activeAfterDims = afterDims?.url === afterUrl ? afterDims : null;
+  const beforeStageHeight =
+    activeBeforeDims && activeBeforeDims.width > 0
+      ? Math.max(
+          1,
+          Math.round((activeBeforeDims.height / activeBeforeDims.width) * stageWidth),
+        )
+      : rawPageHeight;
+  const compareStageHeight =
+    activeAfterDims && activeAfterDims.width > 0
+      ? Math.max(
+          1,
+          Math.round((activeAfterDims.height / activeAfterDims.width) * stageWidth),
+        )
+      : beforeStageHeight;
 
   const pinnedIssues = useMemo(
     () => issues.filter((item) => item.boundingBox !== null),
     [issues],
+  );
+
+  const numberedPinnedIssues = useMemo(
+    () => pinnedIssues.map((issue, idx) => ({ issue, number: idx + 1 })),
+    [pinnedIssues],
+  );
+
+  const visiblePinnedIssues = useMemo(
+    () =>
+      numberedPinnedIssues.filter(
+        ({ issue }) => issue.boundingBox!.y <= beforeStageHeight,
+      ),
+    [numberedPinnedIssues, beforeStageHeight],
+  );
+
+  const offCanvasPinnedIssues = useMemo(
+    () =>
+      activeBeforeDims
+        ? numberedPinnedIssues.filter(
+            ({ issue }) => issue.boundingBox!.y > beforeStageHeight,
+          )
+        : [],
+    [activeBeforeDims, numberedPinnedIssues, beforeStageHeight],
+  );
+
+  const visibleTabStops = useMemo(
+    () => tabStops.filter((stop) => stop.rect.y <= beforeStageHeight),
+    [tabStops, beforeStageHeight],
   );
 
   const selectedIssue = useMemo(
@@ -129,8 +226,8 @@ export default function VisualInspector({
 
   const toPercentX = (x: number) =>
     Math.max(2, Math.min(97, (x / stageWidth) * 100));
-  const toPercentY = (y: number) =>
-    Math.max(2, Math.min(96, (y / stageHeight) * 100));
+  const toPercentY = (y: number, stageH: number = beforeStageHeight) =>
+    Math.max(1, Math.min(98, (y / Math.max(1, stageH)) * 100));
 
   return (
     <section className={styles.wrapper} aria-label="Inspeksi visual halaman">
@@ -216,18 +313,22 @@ export default function VisualInspector({
             >
               <div
                 className={styles.canvasWrap}
-                style={{ aspectRatio: `${stageWidth} / ${stageHeight}` }}
+                style={{ aspectRatio: `${stageWidth} / ${beforeStageHeight}` }}
               >
                 <img
+                  ref={beforeImgRef}
                   src={beforeUrl!}
                   alt="Tangkapan layar halaman sebelum perbaikan dengan penanda lokasi temuan"
                   className={styles.canvasImg}
+                  onLoad={(e) =>
+                    syncImageDims(e.currentTarget, beforeUrl, setBeforeDims)
+                  }
                   onError={() => setBeforeBroken(true)}
                 />
-                {pinnedIssues.map((issue, idx) => {
+                {visiblePinnedIssues.map(({ issue, number }) => {
                   const box = issue.boundingBox!;
                   const left = toPercentX(box.x);
-                  const top = toPercentY(box.y);
+                  const top = toPercentY(box.y, beforeStageHeight);
                   const active = selectedIssue?.id === issue.id;
                   return (
                     <button
@@ -237,11 +338,11 @@ export default function VisualInspector({
                         active ? styles.pinActive : ""
                       }`}
                       style={{ left: `${left}%`, top: `${top}%` }}
-                      aria-label={`Pin ${idx + 1}: ${IMPACT_LABEL[issue.impact]}, ${issue.titleId}`}
+                      aria-label={`Pin ${number}: ${IMPACT_LABEL[issue.impact]}, ${issue.titleId}`}
                       aria-pressed={active}
                       onClick={() => onSelectIssue?.(issue.id)}
                     >
-                      {idx + 1}
+                      {number}
                     </button>
                   );
                 })}
@@ -252,6 +353,33 @@ export default function VisualInspector({
               <p>
                 Gambar halaman belum tersedia. Lihat detail di tab Daftar Temuan.
               </p>
+            </div>
+          )}
+
+          {offCanvasPinnedIssues.length > 0 && (
+            <div className={styles.offCanvasRow}>
+              <span className={styles.offCanvasLabel}>
+                {offCanvasPinnedIssues.length} temuan berada di bawah area tangkapan layar:
+              </span>
+              <div className={styles.offCanvasChips}>
+                {offCanvasPinnedIssues.map(({ issue, number }) => {
+                  const active = selectedIssue?.id === issue.id;
+                  return (
+                    <button
+                      key={issue.id}
+                      type="button"
+                      className={`${styles.offCanvasChip} ${
+                        active ? styles.offCanvasChipActive : ""
+                      }`}
+                      aria-label={`Pin ${number}: ${IMPACT_LABEL[issue.impact]}, ${issue.titleId}`}
+                      aria-pressed={active}
+                      onClick={() => onSelectIssue?.(issue.id)}
+                    >
+                      #{number}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           )}
 
@@ -310,17 +438,20 @@ export default function VisualInspector({
             >
               <div
                 className={styles.canvasWrap}
-                style={{ aspectRatio: `${stageWidth} / ${stageHeight}` }}
+                style={{ aspectRatio: `${stageWidth} / ${beforeStageHeight}` }}
               >
                 <img
                   src={beforeUrl!}
                   alt="Visualisasi urutan fokus keyboard pada halaman sebelum perbaikan"
                   className={styles.canvasImg}
+                  onLoad={(e) =>
+                    syncImageDims(e.currentTarget, beforeUrl, setBeforeDims)
+                  }
                   onError={() => setBeforeBroken(true)}
                 />
                 <svg
                   className={styles.focusSvg}
-                  viewBox={`0 0 ${stageWidth} ${stageHeight}`}
+                  viewBox={`0 0 ${stageWidth} ${beforeStageHeight}`}
                   preserveAspectRatio="none"
                   aria-hidden="true"
                 >
@@ -329,7 +460,7 @@ export default function VisualInspector({
                     stroke="#1d4ed8"
                     strokeWidth="3"
                     strokeDasharray="8 6"
-                    points={tabStops
+                    points={visibleTabStops
                       .map(
                         (s) =>
                           `${s.rect.x + s.rect.width / 2},${s.rect.y + s.rect.height / 2}`,
@@ -337,7 +468,7 @@ export default function VisualInspector({
                       .join(" ")}
                   />
                 </svg>
-                {tabStops.map((stop) => {
+                {visibleTabStops.map((stop) => {
                   const hasIssue = stop.obscured || !stop.hasVisibleFocus;
                   return (
                     <span
@@ -347,7 +478,7 @@ export default function VisualInspector({
                       }`}
                       style={{
                         left: `${toPercentX(stop.rect.x)}%`,
-                        top: `${toPercentY(stop.rect.y)}%`,
+                        top: `${toPercentY(stop.rect.y, beforeStageHeight)}%`,
                       }}
                       title={`#${stop.index} ${stop.label || stop.tag}`}
                     >
@@ -464,17 +595,21 @@ export default function VisualInspector({
                 <div
                   ref={compareStageRef}
                   className={`${styles.compareStage} ${isDraggingCompare ? styles.compareStageDragging : ""}`}
-                  style={{ aspectRatio: `${stageWidth} / ${stageHeight}` }}
+                  style={{ aspectRatio: `${stageWidth} / ${compareStageHeight}` }}
                   onPointerDown={handleComparePointerDown}
                   onPointerMove={handleComparePointerMove}
                   onPointerUp={handleComparePointerEnd}
                   onPointerCancel={handleComparePointerEnd}
                 >
                   <img
+                    ref={afterImgRef}
                     src={afterUrl!}
                     alt="Tampilan halaman setelah perbaikan aksesibilitas"
                     className={styles.compareImgBase}
                     draggable={false}
+                    onLoad={(e) =>
+                      syncImageDims(e.currentTarget, afterUrl, setAfterDims)
+                    }
                     onError={() => setAfterBroken(true)}
                   />
                   <div
@@ -486,6 +621,9 @@ export default function VisualInspector({
                       alt="Tampilan halaman sebelum perbaikan aksesibilitas"
                       className={styles.compareImgTop}
                       draggable={false}
+                      onLoad={(e) =>
+                        syncImageDims(e.currentTarget, beforeUrl, setBeforeDims)
+                      }
                       onError={() => setBeforeBroken(true)}
                     />
                   </div>
