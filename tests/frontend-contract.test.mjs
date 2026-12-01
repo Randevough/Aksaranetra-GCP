@@ -396,6 +396,10 @@ test("result polish, score breakdown, 5-phase telemetry, and anti-slop craft con
   assert.match(visualInspector, /compareViewport/);
   assert.match(visualInspector, /MoveHorizontal/);
   assert.match(visualInspector, /onPointerDown/);
+  assert.match(visualInspector, /naturalWidth/);
+  assert.match(visualInspector, /offCanvasPinnedIssues/);
+  const visualInspectorCss = read("src/components/result/VisualInspector.module.css");
+  assert.doesNotMatch(visualInspectorCss, /object-fit:\s*cover/);
   assert.match(wave2Diagnostics, /ChevronDown/);
   assert.match(wave2Diagnostics, /clusterTableWrap/);
 });

@@ -867,14 +867,13 @@ export async function auditPage({
 //
 // fullPage:true tanpa batas berarti Chromium harus merender SELURUH tinggi
 // halaman jadi satu bitmap sebelum di-encode -- untuk halaman pemerintah
-// yang panjang (beberapa ribu piksel), ini sendirian bisa jadi lonjakan RAM
+// yang panjang (puluhan ribu piksel), ini sendirian bisa jadi lonjakan RAM
 // terbesar dalam satu audit, lebih besar dari axe-core atau DOM-nya sendiri.
-// Nilai ini dibiarkan longgar (halaman umum tetap tertangkap penuh) tapi
-// mencegah kasus ekstrem (halaman arsip/listing yang sangat panjang) dari
-// membuat container OOM hanya demi satu gambar pratinjau.
-const MAX_SCREENSHOT_HEIGHT_PX = 2400;
+// 8000px cukup menangkap hampir seluruh halaman umum secara penuh tanpa membuat
+// container e2-medium OOM pada halaman arsip/listing yang ekstrem panjang.
+export const MAX_SCREENSHOT_HEIGHT_PX = 8000;
 
-async function captureBoundedScreenshot(page) {
+export async function captureBoundedScreenshot(page) {
   if (!page || typeof page.screenshot !== "function") {
     return null;
   }
@@ -888,7 +887,14 @@ async function captureBoundedScreenshot(page) {
 
   const pageHeight =
     typeof page.evaluate === "function"
-      ? await page.evaluate(() => document.documentElement.scrollHeight).catch(() => 0)
+      ? await page
+          .evaluate(() =>
+            Math.max(
+              document.documentElement?.scrollHeight || 0,
+              document.body?.scrollHeight || 0,
+            ),
+          )
+          .catch(() => 0)
       : 0;
 
   const clip =
@@ -900,11 +906,13 @@ async function captureBoundedScreenshot(page) {
   // sudah dikunci sebagai "after.png" dan disebut eksplisit sebagai kontrak
   // dengan frontend -- mengganti ke JPEG di sini tanpa mengubah nama berkas
   // dan penyajian Content-Type di sisi frontend bisa menyebabkan gambar
-  // salah dikenali sebagai PNG padahal isinya JPEG. Kalau nanti mau beralih
-  // ke JPEG demi RAM lebih hemat lagi, itu perubahan kontrak dua sisi
-  // (nama berkas + siapa pun yang menyajikannya), sengaja tidak dilakukan
-  // sepihak di sini.
-  return page.screenshot({ fullPage: clip ? false : true, clip });
+  // salah dikenali sebagai PNG padahal isinya JPEG.
+  // Wajib fullPage: true meskipun clip dipakai: saat fullPage: false, Playwright
+  // memotong clip terhadap viewportSize (1000px), bukan tinggi dokumen penuh.
+  return page.screenshot({
+    fullPage: true,
+    ...(clip ? { clip } : {}),
+  });
 }
 
 export async function renderPdf({ html, outputPath, signal = null }) {
