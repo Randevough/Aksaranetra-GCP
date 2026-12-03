@@ -14,12 +14,6 @@ export interface LiveTelemetryPanelProps {
   headingRef?: RefObject<HTMLHeadingElement | null>;
 }
 
-interface QuizQuestion {
-  id: string;
-  prompt: string;
-  options: { id: string; label: string; correct: boolean; note: string }[];
-}
-
 type PhaseKey = "validate" | "open" | "scan" | "remediate" | "report";
 type PhaseStatus = "done" | "active" | "pending" | "error";
 
@@ -54,84 +48,6 @@ const PHASE_DEFINITIONS: ReadonlyArray<PhaseDefinition> = [
     key: "report",
     label: "Laporan",
     stepIds: ["serialize", "report"],
-  },
-];
-
-const MICRO_QUIZ: QuizQuestion[] = [
-  {
-    id: "contrast",
-    prompt:
-      "Berapa rasio kontras minimum WCAG 2.1 Level AA untuk teks ukuran normal (< 18pt)?",
-    options: [
-      {
-        id: "a",
-        label: "3,0 : 1",
-        correct: false,
-        note: "3,0:1 hanya berlaku untuk teks besar (>= 18pt atau 14pt tebal) dan batas komponen UI.",
-      },
-      {
-        id: "b",
-        label: "4,5 : 1",
-        correct: true,
-        note: "Benar. Teks normal memerlukan kontras minimal 4,5:1 terhadap latar belakangnya.",
-      },
-      {
-        id: "c",
-        label: "2,0 : 1",
-        correct: false,
-        note: "2,0:1 terlalu rendah dan menyulitkan pembaca low-vision maupun layar di luar ruangan.",
-      },
-    ],
-  },
-  {
-    id: "alt",
-    prompt:
-      'Atribut alt apa yang tepat untuk ikon dekoratif di dalam tombol bertuliskan "Unduh PDF"?',
-    options: [
-      {
-        id: "a",
-        label: 'alt="" (string kosong) dan aria-hidden="true"',
-        correct: true,
-        note: "Benar. Ikon dekoratif disembunyikan agar pembaca layar tidak membacakan label ganda.",
-      },
-      {
-        id: "b",
-        label: 'alt="gambar-panah-bawah.png"',
-        correct: false,
-        note: "Nama berkas hanya menambah kebisingan dan tidak menjelaskan fungsi tombol.",
-      },
-      {
-        id: "c",
-        label: "Hapus atribut alt sama sekali",
-        correct: false,
-        note: "Tanpa atribut alt, pembaca layar sering membacakan URL berkas gambar secara utuh.",
-      },
-    ],
-  },
-  {
-    id: "link",
-    prompt:
-      'Mengapa teks tautan "Klik di sini" pada daftar berita dianggap hambatan WCAG 2.4.4?',
-    options: [
-      {
-        id: "a",
-        label: "Karena terlalu pendek dari sisi panjang karakter",
-        correct: false,
-        note: "Panjang karakter bukan masalahnya; yang penting adalah kejelasan tujuan tautan.",
-      },
-      {
-        id: "b",
-        label: "Karena pembaca layar yang melompat antar-tautan tidak tahu tujuannya",
-        correct: true,
-        note: "Benar. Pengguna pembaca layar sering menavigasi halaman lewat daftar tautan di luar konteks paragraf.",
-      },
-      {
-        id: "c",
-        label: 'Karena browser melarang kata "klik" pada tag <a>',
-        correct: false,
-        note: "Browser tidak melarangnya, namun pengguna keyboard dan pembaca layar kehilangan konteks tujuan.",
-      },
-    ],
   },
 ];
 
@@ -421,12 +337,6 @@ export default function LiveTelemetryPanel({
     issuesFoundCount !== null ||
     tabStopsCount !== null;
 
-  const [challengeOpen, setChallengeOpen] = useState(false);
-  const [questionIndex, setQuestionIndex] = useState(0);
-  const [selectedOption, setSelectedOption] = useState<string | null>(null);
-
-  const activeQuestion = MICRO_QUIZ[questionIndex];
-  const chosen = activeQuestion.options.find((o) => o.id === selectedOption);
   const showNotifyOffer =
     typeof window !== "undefined" &&
     "Notification" in window &&
@@ -708,99 +618,6 @@ export default function LiveTelemetryPanel({
             )}
           </div>
         </div>
-      </section>
-
-      <section
-        className={styles.challengeCard}
-        aria-label="Latihan singkat aksesibilitas"
-      >
-        <button
-          type="button"
-          className={styles.challengeToggle}
-          aria-expanded={challengeOpen}
-          aria-controls="uji-10-detik-panel"
-          onClick={() => setChallengeOpen((prev) => !prev)}
-        >
-          <span className={styles.challengeTitle}>
-            Uji Aksesibilitas 10 Detik
-          </span>
-          <span className={styles.toggleHint}>
-            <span>{challengeOpen ? "Tutup" : "Buka kuis"}</span>
-            <svg
-              className={`${styles.toggleChevron} ${
-                challengeOpen ? styles.toggleChevronOpen : ""
-              }`}
-              width="14"
-              height="14"
-              viewBox="0 0 14 14"
-              fill="none"
-              aria-hidden="true"
-            >
-              <path
-                d="M3.5 5.25L7 8.75L10.5 5.25"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-          </span>
-        </button>
-
-        {challengeOpen && (
-          <div id="uji-10-detik-panel" className={styles.challengeBody}>
-            <p className={styles.quizMeta}>
-              Pertanyaan {questionIndex + 1} dari {MICRO_QUIZ.length}
-            </p>
-            <p className={styles.quizPrompt}>{activeQuestion.prompt}</p>
-            <div
-              className={styles.quizOptions}
-              role="group"
-              aria-label="Pilihan jawaban"
-            >
-              {activeQuestion.options.map((option) => {
-                const isSelected = selectedOption === option.id;
-                return (
-                  <button
-                    key={option.id}
-                    type="button"
-                    className={`${styles.quizOption} ${
-                      isSelected
-                        ? option.correct
-                          ? styles.quizCorrect
-                          : styles.quizWrong
-                        : ""
-                    }`}
-                    aria-pressed={isSelected}
-                    onClick={() => setSelectedOption(option.id)}
-                  >
-                    {option.label}
-                  </button>
-                );
-              })}
-            </div>
-            <div aria-live="polite" className={styles.quizFeedback}>
-              {chosen && (
-                <p>
-                  <strong>{chosen.correct ? "Tepat:" : "Kurang tepat:"}</strong>{" "}
-                  {chosen.note}
-                </p>
-              )}
-            </div>
-            <div className={styles.quizNav}>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => {
-                  setSelectedOption(null);
-                  setQuestionIndex((prev) => (prev + 1) % MICRO_QUIZ.length);
-                }}
-              >
-                Pertanyaan berikutnya
-              </button>
-            </div>
-          </div>
-        )}
       </section>
     </div>
   );

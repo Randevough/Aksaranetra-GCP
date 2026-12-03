@@ -16,7 +16,6 @@ import {
   readJobToken,
   saveJobToken,
 } from "@/lib/audit-api";
-import { getDemoAudit } from "@/lib/demo-audits";
 import {
   RECENT_AUDIT_VERSION,
   findRecentAudit,
@@ -113,7 +112,6 @@ export function useAuditJob() {
   const router = useRouter();
   const urlParam = params.get("url");
   const jobParam = params.get("job");
-  const demoParam = params.get("demo");
   const directOpen = params.get("open") === "1";
   const modeParam = params.get("mode");
   const pagesParam = params.get("pages");
@@ -131,7 +129,6 @@ export function useAuditJob() {
   const [token, setToken] = useState<string | null>(null);
   const [job, setJob] = useState<AuditJob | null>(null);
   const [result, setResult] = useState<AuditResult | null>(null);
-  const [isDemo, setIsDemo] = useState(false);
   const [targetUrl, setTargetUrl] = useState<string>(() => {
     if (urlParam) return urlParam;
     if (jobParam && typeof window !== "undefined") {
@@ -327,36 +324,10 @@ export function useAuditJob() {
   ]);
 
   useEffect(() => {
-    if (demoParam) {
-      const demo = getDemoAudit(demoParam);
-      if (demo) {
-        queueMicrotask(() => {
-          setIsDemo(true);
-          setJob(demo.job);
-          setTargetUrl(demo.job.url);
-          setResult(demo);
-          setPhase("result");
-        });
-        return;
-      }
-      queueMicrotask(() => {
-        setFailureState({
-          title: "Data demo tidak ditemukan",
-          message:
-            "Preset demo yang diminta tidak tersedia. Pilih demo dari halaman pemeriksaan.",
-          actionLabel: "Kembali ke pemeriksaan",
-          actionHref: "/periksa",
-        });
-        setPhase("error");
-      });
-      return;
-    }
-
     if (jobParam) {
       const saved = readJobToken(jobParam);
       if (!saved) {
         queueMicrotask(() => {
-          setIsDemo(false);
           setFailureState({
             title: "Hasil tidak dapat dibuka",
             message:
@@ -369,7 +340,6 @@ export function useAuditJob() {
         return;
       }
       queueMicrotask(() => {
-        setIsDemo(false);
         setJobId(jobParam);
         setToken(saved);
         const recent = findRecentAudit(jobParam);
@@ -385,7 +355,6 @@ export function useAuditJob() {
 
     if (!urlParam) {
       queueMicrotask(() => {
-        setIsDemo(false);
         setFailureState({
           title: "Alamat pemeriksaan tidak ditemukan",
           message: "Mulai pemeriksaan baru.",
@@ -400,7 +369,6 @@ export function useAuditJob() {
     let active = true;
     queueMicrotask(() => {
       if (!active) return;
-      setIsDemo(false);
       setTargetUrl(urlParam);
       setPhase("checking-cache");
       checkAuditCache(urlParam)
@@ -421,10 +389,10 @@ export function useAuditJob() {
     return () => {
       active = false;
     };
-  }, [beginAuditForUrl, demoParam, directOpen, fail, jobParam, loadResult, urlParam]);
+  }, [beginAuditForUrl, directOpen, fail, jobParam, loadResult, urlParam]);
 
   useEffect(() => {
-    if (phase !== "tracking" || !jobId || !token || isDemo) return;
+    if (phase !== "tracking" || !jobId || !token) return;
     let active = true;
     let timer: ReturnType<typeof setTimeout>;
 
@@ -506,7 +474,7 @@ export function useAuditJob() {
       active = false;
       clearTimeout(timer);
     };
-  }, [fail, isDemo, jobId, loadResult, phase, token]);
+  }, [fail, jobId, loadResult, phase, token]);
 
   useEffect(() => {
     if (typeof document === "undefined") return;
@@ -542,7 +510,6 @@ export function useAuditJob() {
     phase,
     job,
     result,
-    isDemo,
     targetUrl,
     isReconnecting,
     cacheInfo,

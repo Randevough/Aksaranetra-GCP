@@ -33,7 +33,6 @@ const katalogLayoutFile = read("src/app/katalog/layout.tsx");
 const motionProvider = read("src/components/MotionProvider.tsx");
 const viewportBlur = read("src/components/ViewportBlur.tsx");
 const apiClient = read("src/lib/audit-api.ts");
-const demoAuditsFile = read("src/lib/demo-audits.ts");
 const useAuditJobFile = read("src/hooks/useAuditJob.ts");
 const telemetryPanel = read("src/components/result/LiveTelemetryPanel.tsx");
 const scoreOverview = read("src/components/result/ScoreOverview.tsx");
@@ -41,7 +40,6 @@ const visualInspector = read("src/components/result/VisualInspector.tsx");
 const issueExplorer = read("src/components/result/IssueExplorer.tsx");
 const webReaderPanel = read("src/components/result/WebReaderPanel.tsx");
 const wave2Diagnostics = read("src/components/result/Wave2Diagnostics.tsx");
-const guidedFastPass = read("src/components/result/GuidedFastPass.tsx");
 const statementModal = read("src/components/result/StatementModal.tsx");
 const resultWorkspace = read("src/components/result/ResultWorkspace.tsx");
 const packageJson = JSON.parse(read("package.json"));
@@ -133,40 +131,18 @@ test("source HTML is never injected and Wave 1 exports + inspector/reader tabs a
   assert.match(webReaderPanel, /showModal/);
 });
 
-test("instant demo route and static demo fixtures align with AuditResult contract", () => {
-  assert.match(useAuditJobFile, /params\.get\("demo"\)/);
-  assert.match(useAuditJobFile, /getDemoAudit/);
-  assert.match(homePage, /\/result\?demo=/);
-  assert.match(periksaPage, /\/result\?demo=/);
-  assert.match(demoAuditsFile, /pemprov-sulsel-demo/);
-  assert.match(demoAuditsFile, /portal-akademik-demo/);
+test("removed quiz, interactive demo, and manual fastpass features are gone", () => {
+  assert.equal(fs.existsSync(path.join(rootDir, "src/lib/demo-audits.ts")), false);
+  assert.equal(fs.existsSync(path.join(rootDir, "public/data/demo")), false);
+  assert.equal(fs.existsSync(path.join(rootDir, "src/components/result/GuidedFastPass.tsx")), false);
+  assert.equal(fs.existsSync(path.join(rootDir, "src/components/result/GuidedFastPass.module.css")), false);
 
-  for (const slug of ["pemprov-sulsel-demo", "portal-akademik-demo"]) {
-    const raw = read(`public/data/demo/${slug}.json`);
-    const parsed = JSON.parse(raw);
-
-    assert.equal(parsed.job?.status, "completed");
-    assert.ok(parsed.result?.snapshot?.score, `${slug} missing score`);
-    assert.ok(parsed.result?.snapshot?.severity?.before, `${slug} missing severity.before`);
-    assert.ok(parsed.result?.snapshot?.severity?.after, `${slug} missing severity.after`);
-    assert.ok(Array.isArray(parsed.result?.snapshot?.regulations), `${slug} missing regulations`);
-    assert.ok(Array.isArray(parsed.result?.snapshot?.issues) && parsed.result.snapshot.issues.length > 0, `${slug} missing issues`);
-    assert.ok(Array.isArray(parsed.result?.snapshot?.tabStops) && parsed.result.snapshot.tabStops.length > 0, `${slug} missing tabStops`);
-    assert.ok(parsed.result?.snapshot?.readiness, `${slug} missing readiness`);
-    assert.ok(Array.isArray(parsed.result?.snapshot?.enginesUsed) && parsed.result.snapshot.enginesUsed.length > 0, `${slug} missing enginesUsed`);
-    assert.ok(parsed.result?.snapshot?.mobileAudit, `${slug} missing mobileAudit`);
-    assert.ok(parsed.result?.snapshot?.pdfAudit, `${slug} missing pdfAudit`);
-    assert.ok(parsed.result?.snapshot?.detectors, `${slug} missing detectors`);
-    assert.ok(parsed.result?.snapshot?.multiPage, `${slug} missing multiPage`);
-    assert.ok(Array.isArray(parsed.result?.snapshot?.clusters) && parsed.result.snapshot.clusters.length > 0, `${slug} missing clusters`);
-
-    for (const key of ["reader", "patched", "reportPdf", "screenshot", "beforeScreenshot", "reportJson", "reportCsv"]) {
-      const link = parsed.links?.[key];
-      assert.ok(typeof link === "string" && link.startsWith("/data/demo/"), `${slug} missing demo link ${key}`);
-      const diskPath = path.join(rootDir, "public", link.replace(/^\//, ""));
-      assert.equal(fs.existsSync(diskPath), true, `Referenced demo asset missing: ${diskPath}`);
-    }
-  }
+  assert.doesNotMatch(telemetryPanel, /MICRO_QUIZ|Uji Aksesibilitas 10 Detik/);
+  assert.doesNotMatch(homePage, /\/result\?demo=|Lihat Demo Interaktif/);
+  assert.doesNotMatch(periksaPage, /\/result\?demo=|DEMO_AUDITS|Lihat Demo Interaktif/);
+  assert.doesNotMatch(useAuditJobFile, /getDemoAudit|params\.get\("demo"\)|isDemo/);
+  assert.doesNotMatch(resultWorkspace, /DEMO_AUDITS|GuidedFastPass|Cek Manual|readFastPassSummary|isDemo/);
+  assert.doesNotMatch(statementModal, /FastPass|isDemo/);
 });
 
 test("dogfooding accessibility and legal compliance guardrails hold", () => {
@@ -202,7 +178,6 @@ test("dogfooding accessibility and legal compliance guardrails hold", () => {
     ...collectFiles(path.join(rootDir, "src"), [".ts", ".tsx", ".css"]),
     ...collectFiles(path.join(rootDir, "engine/src"), [".mjs", ".js"]),
     ...collectFiles(path.join(rootDir, "php-backend/app"), [".php"]),
-    ...collectFiles(path.join(rootDir, "public/data/demo"), [".json", ".csv", ".html"]),
     path.join(rootDir, "README.md"),
     path.join(rootDir, "docs/README.md"),
   ];
@@ -232,7 +207,6 @@ test("Wave 2 performance, SEO, code splitting, and diagnostic UI contracts hold"
   assert.match(resultWorkspace, /VisualInspector\s*=\s*dynamic\(/);
   assert.match(resultWorkspace, /IssueExplorer\s*=\s*dynamic\(/);
   assert.match(resultWorkspace, /WebReaderPanel\s*=\s*dynamic\(/);
-  assert.match(resultWorkspace, /GuidedFastPass\s*=\s*dynamic\(/);
   assert.match(resultWorkspace, /StatementModal\s*=\s*dynamic\(/);
   assert.match(resultWorkspace, /ssr:\s*false/);
 
@@ -256,9 +230,8 @@ test("Wave 2 performance, SEO, code splitting, and diagnostic UI contracts hold"
   assert.match(periksaPage, /name="audit-mode"/);
   assert.match(periksaPage, /mode=multi&pages=3/);
 
-  // Wave 2 components: Wave2Diagnostics, GuidedFastPass, StatementModal
+  // Wave 2 components: Wave2Diagnostics, StatementModal
   assert.match(resultWorkspace, /<Wave2Diagnostics/);
-  assert.match(resultWorkspace, /<GuidedFastPass/);
   assert.match(resultWorkspace, /<StatementModal/);
 
   assert.match(wave2Diagnostics, /Tampilan HP \(320px\)/);
@@ -268,14 +241,33 @@ test("Wave 2 performance, SEO, code splitting, and diagnostic UI contracts hold"
   assert.match(wave2Diagnostics, /aria-expanded/);
   assert.match(wave2Diagnostics, /aria-controls/);
 
-  assert.match(guidedFastPass, /role="progressbar"/);
-  assert.match(guidedFastPass, /aria-pressed/);
-  assert.match(guidedFastPass, /Cek Manual Cepat/);
-
   assert.match(statementModal, /showModal/);
   assert.match(statementModal, /badgeUrl/);
+  assert.match(statementModal, /Publikasi &amp; Badge Skor/);
   assert.match(statementModal, /AksaraNetra \(Skor Otomatis\)/);
   assert.match(statementModal, /Pernyataan Aksesibilitas/);
+  assert.match(statementModal, /height=\{20\}/);
+  assert.match(statementModal, /height="20"/);
+  assert.match(statementModal, /\$\{afterScore\}\/100 \(\$\{grade\}\)/);
+  assert.match(statementModal, /Pratinjau/);
+  assert.match(statementModal, /Unduh \.html/);
+  assert.match(statementModal, /application\/ld\+json/);
+  assert.match(statementModal, /statementUrl/);
+
+  assert.match(resultWorkspace, /Publikasi &amp; Badge/);
+  assert.match(apiClient, /\.replace\(\/\^www\\\.\//);
+
+  const exampleSitesFile = read("src/lib/example-sites.ts");
+  assert.match(exampleSitesFile, /CURATED_EXAMPLE_SITES/);
+  assert.match(exampleSitesFile, /Pemda/);
+  assert.match(exampleSitesFile, /Kementerian/);
+  assert.match(exampleSitesFile, /Kampus/);
+  assert.match(exampleSitesFile, /RS/);
+  assert.match(exampleSitesFile, /BUMN/);
+  assert.match(periksaPage, /EXAMPLE_SECTORS/);
+  assert.match(periksaPage, /readRecentAudits/);
+  assert.match(periksaPage, /Baru kamu cek/);
+  assert.match(periksaPage, /Acak/);
 });
 
 test("Neutral-First Precision design tokens exist in globals.css", () => {
@@ -328,12 +320,8 @@ test("result polish, score breakdown, 5-phase telemetry, and anti-slop craft con
   assert.match(scoreOverview, /Rendah \(-1\)/);
   assert.match(scoreOverview, /1 \+ 0,15 × log₂\(jumlah\)/);
 
-  // Clean engine version formatting and zero "wave2" in demo JSON fixtures
+  // Clean engine version formatting
   assert.match(resultWorkspace, /function formatEngineVersion/);
-  for (const slug of ["pemprov-sulsel-demo", "portal-akademik-demo"]) {
-    const raw = read(`public/data/demo/${slug}.json`);
-    assert.doesNotMatch(raw, /wave2/i, `Found internal "wave2" tag in demo fixture ${slug}`);
-  }
 
   // Global WCAG 2.2 focus on dashboard (no regulation block/filter in ScoreOverview/IssueExplorer, no enginesUsed chips in Wave2Diagnostics)
   assert.doesNotMatch(scoreOverview, /snapshot\.regulations/);
