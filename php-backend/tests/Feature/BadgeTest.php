@@ -107,19 +107,19 @@ class BadgeTest extends TestCase
         $resA = $this->get('/badges/Portal.GO.ID.svg');
         $resA->assertStatus(200);
         $resA->assertHeader('Content-Type', 'image/svg+xml; charset=utf-8');
-        $this->assertStringContainsString('94/100 · A', $resA->getContent());
+        $this->assertStringContainsString('94/100 (A)', $resA->getContent());
         $this->assertStringContainsString('#0f766e', $resA->getContent());
 
         $this->seedCompletedHostJob('aud_grade_c', 'https://c-site.go.id/', 68, 'C');
         $resC = $this->get('/badges/c-site.go.id.svg');
         $resC->assertStatus(200);
-        $this->assertStringContainsString('68/100 · C', $resC->getContent());
+        $this->assertStringContainsString('68/100 (C)', $resC->getContent());
         $this->assertStringContainsString('#b45309', $resC->getContent());
 
         $this->seedCompletedHostJob('aud_grade_f', 'https://f-site.go.id/', 32, 'F');
         $resF = $this->get('/badges/f-site.go.id.svg');
         $resF->assertStatus(200);
-        $this->assertStringContainsString('32/100 · F', $resF->getContent());
+        $this->assertStringContainsString('32/100 (F)', $resF->getContent());
         $this->assertStringContainsString('#be123c', $resF->getContent());
     }
 
@@ -151,5 +151,36 @@ class BadgeTest extends TestCase
         $svg = $res->getContent();
         $this->assertStringNotContainsString('<script>', $svg);
         $this->assertStringContainsString('&lt;SCRIPT&gt;&amp;&quot;', $svg);
+    }
+
+    public function test_canonicalizes_www_prefix_for_badge_lookup(): void
+    {
+        $this->seedCompletedHostJob('aud_www_source', 'https://www.instansi.go.id/', 82, 'B');
+
+        $resBare = $this->get('/badges/instansi.go.id.svg');
+        $resBare->assertStatus(200);
+        $this->assertStringContainsString('82/100 (B)', $resBare->getContent());
+
+        $resWww = $this->get('/badges/www.instansi.go.id.svg');
+        $resWww->assertStatus(200);
+        $this->assertStringContainsString('82/100 (B)', $resWww->getContent());
+
+        $this->seedCompletedHostJob('aud_bare_source', 'https://pemda.go.id/', 91, 'A');
+        $resPemdaWww = $this->get('/badges/WWW.pemda.go.id.svg');
+        $resPemdaWww->assertStatus(200);
+        $this->assertStringContainsString('91/100 (A)', $resPemdaWww->getContent());
+    }
+
+    public function test_sets_open_cors_and_corp_headers_on_badge_responses(): void
+    {
+        $this->seedCompletedHostJob('aud_cors_badge', 'https://embed.go.id/', 88, 'B');
+
+        $res = $this->get('/badges/embed.go.id.svg', [
+            'Origin' => 'https://embed.go.id',
+        ]);
+        $res->assertStatus(200);
+        $res->assertHeader('access-control-allow-origin', '*');
+        $res->assertHeader('cross-origin-resource-policy', 'cross-origin');
+        $this->assertFalse($res->headers->has('access-control-allow-credentials'));
     }
 }

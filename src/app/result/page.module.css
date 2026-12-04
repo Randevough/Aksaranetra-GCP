@@ -120,62 +120,6 @@
   padding: clamp(24px, 3.8vw, 40px) 24px clamp(64px, 10vw, 110px);
 }
 
-.demoSwitcher {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px 16px;
-  padding: 12px 18px;
-  border: 1px solid var(--border-hairline, rgba(15, 23, 42, 0.08));
-  border-radius: var(--radius-panel, 16px);
-  background: var(--surface-card, #ffffff);
-  box-shadow: var(
-    --shadow-card,
-    0 1px 2px rgba(15, 23, 42, 0.04),
-    0 8px 24px -10px rgba(15, 23, 42, 0.08)
-  );
-  font-size: 13.5px;
-  font-weight: 700;
-  color: var(--color-heading);
-}
-
-.demoPills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.demoPillLink {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  padding: 8px 14px;
-  border: 1px solid var(--border-hairline-strong, rgba(15, 23, 42, 0.14));
-  border-radius: var(--radius-control, 10px);
-  background: var(--surface-chip, #ffffff);
-  box-shadow: var(--shadow-chip, 0 1px 1px rgba(15, 23, 42, 0.03));
-  color: var(--color-heading, #16181d);
-  font-size: 13px;
-  font-weight: 700;
-  transition:
-    border-color var(--transition-cepat),
-    background-color var(--transition-cepat),
-    color var(--transition-cepat),
-    box-shadow var(--transition-cepat);
-}
-
-.demoPillLink:hover {
-  border-color: var(--color-primary);
-  background: var(--surface-chip-subtle, #f8fafc);
-  color: var(--color-primary-dark);
-}
-
-.demoPillLink:focus-visible {
-  outline: 3px solid var(--color-focus-ring);
-  outline-offset: 2px;
-}
-
 /* --- Compact Header + Action Bar --- */
 
 .compactHeader {
@@ -510,7 +454,6 @@
     animation: none;
   }
 
-  .demoPillLink,
   .compactActionBtn,
   .workspaceTabBtn {
     transition: none;

@@ -207,6 +207,9 @@ class JobStore
             return null;
         }
         $normalized = strtolower(trim(rtrim($host, '.')));
+        if (str_starts_with($normalized, 'www.') && strlen($normalized) > 4) {
+            $normalized = substr($normalized, 4);
+        }
 
         return $normalized !== '' ? $normalized : null;
     }
@@ -331,9 +334,9 @@ class JobStore
 
         $now = $now ?? ($this->now)();
         $stmt = $this->pdo->prepare("SELECT " . self::COLUMNS . " FROM audit_jobs
-            WHERE target_host = ? AND status = 'completed' AND expires_at > CAST(? AS BIGINT)
+            WHERE target_host IN (?, ?) AND status = 'completed' AND expires_at > CAST(? AS BIGINT)
             ORDER BY finished_at DESC LIMIT 1");
-        $stmt->execute([$normalizedHost, $now]);
+        $stmt->execute([$normalizedHost, 'www.' . $normalizedHost, $now]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
 
         return $row ? AuditJob::fromRow($row) : null;

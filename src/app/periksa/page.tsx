@@ -7,16 +7,29 @@ import {
   type ChangeEvent,
   type FormEvent,
 } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { Shuffle } from "lucide-react";
 import type { AuditMode } from "@/lib/audit-api";
-import { DEMO_AUDITS } from "@/lib/demo-audits";
+import {
+  CURATED_EXAMPLE_SITES,
+  EXAMPLE_SECTORS,
+  type ExampleSector,
+} from "@/lib/example-sites";
+import { readRecentAudits } from "@/lib/recent-audits";
 import styles from "./page.module.css";
 
-const EXAMPLE_SITES = [
-  { url: "https://sulselprov.go.id", label: "sulselprov.go.id" },
-  { url: "https://kepriprov.go.id", label: "kepriprov.go.id" },
-];
+interface RecentQuickItem {
+  host: string;
+  url: string;
+}
+
+function normalizeRecentHost(rawUrl: string): string {
+  try {
+    return new URL(rawUrl).hostname.toLowerCase().replace(/^www\./i, "");
+  } catch {
+    return rawUrl;
+  }
+}
 
 function normalizePublicUrl(raw: string): string | null {
   const trimmed = raw.trim();
@@ -42,6 +55,9 @@ export default function PeriksaPage() {
   const [url, setUrl] = useState("");
   const [mode, setMode] = useState<AuditMode>("single");
   const [error, setError] = useState("");
+  const [sector, setSector] = useState<ExampleSector>("Pemda");
+  const [shuffleOffset, setShuffleOffset] = useState(0);
+  const [recentItems, setRecentItems] = useState<RecentQuickItem[]>([]);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const router = useRouter();
 
@@ -51,7 +67,40 @@ export default function PeriksaPage() {
     const prefillMode = search.get("mode");
     if (prefill) queueMicrotask(() => setUrl(prefill));
     if (prefillMode === "multi") queueMicrotask(() => setMode("multi"));
+
+    try {
+      const audits = readRecentAudits();
+      const seenHosts = new Set<string>();
+      const deduped: RecentQuickItem[] = [];
+      for (const item of audits) {
+        if (item.status !== "completed") continue;
+        const host = normalizeRecentHost(item.sourceUrl);
+        if (!host || seenHosts.has(host)) continue;
+        seenHosts.add(host);
+        deduped.push({ host, url: item.sourceUrl });
+        if (deduped.length >= 3) break;
+      }
+      if (deduped.length > 0) {
+        queueMicrotask(() => setRecentItems(deduped));
+      }
+    } catch {
+      // Abaikan bila localStorage tidak tersedia.
+    }
   }, []);
+
+  const sectorPool = CURATED_EXAMPLE_SITES.filter(
+    (site) => site.sector === sector,
+  );
+  const visibleExamples = Array.from(
+    { length: Math.min(3, sectorPool.length) },
+    (_, idx) => sectorPool[(shuffleOffset + idx) % sectorPool.length],
+  );
+
+  const fillExampleUrl = (nextUrl: string) => {
+    setUrl(nextUrl);
+    setError("");
+    inputRef.current?.focus();
+  };
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -169,40 +218,85 @@ export default function PeriksaPage() {
           </form>
 
           <div className={styles.cardFooter}>
-            <div className={styles.examples}>
-              <span className={styles.examplesLabel}>Coba contoh</span>
-              <div className={styles.exampleButtons}>
-                {EXAMPLE_SITES.map((site) => (
+            <div className={styles.examplesSection}>
+              <div className={styles.examplesHeader}>
+                <span className={styles.examplesLabel}>Coba contoh</span>
+                <span className={styles.modeNote}>
+                  {mode === "multi"
+                    ? "Mengisi beranda portal (3 halaman)"
+                    : "Mengisi halaman spesifik (1 halaman)"}
+                </span>
+                <button
+                  type="button"
+                  className={styles.shuffleButton}
+                  aria-label="Acak contoh situs"
+                  onClick={() => setShuffleOffset((prev) => prev + 1)}
+                >
+                  <Shuffle size={13} strokeWidth={2} aria-hidden="true" />
+                  <span>Acak</span>
+                </button>
+              </div>
+
+              <div
+                className={styles.sectorChips}
+                role="group"
+                aria-label="Filter sektor contoh"
+              >
+                {EXAMPLE_SECTORS.map((item) => (
                   <button
-                    key={site.url}
+                    key={item}
                     type="button"
-                    className={styles.exampleButton}
+                    className={styles.sectorChip}
+                    aria-pressed={sector === item}
                     onClick={() => {
-                      setUrl(site.url);
-                      setError("");
-                      inputRef.current?.focus();
+                      setSector(item);
+                      setShuffleOffset(0);
                     }}
                   >
-                    {site.label}
+                    {item}
                   </button>
                 ))}
               </div>
-            </div>
 
-            <div className={styles.demoRow}>
-              <span className={styles.examplesLabel}>Lihat Demo Interaktif</span>
               <div className={styles.exampleButtons}>
-                {DEMO_AUDITS.map((preset) => (
-                  <Link
-                    key={preset.slug}
-                    href={`/result?demo=${encodeURIComponent(preset.slug)}`}
-                    className={styles.demoLink}
-                  >
-                    {preset.domain}
-                  </Link>
-                ))}
+                {visibleExamples.map((site) => {
+                  const targetUrl =
+                    mode === "multi" ? site.multiUrl : site.singleUrl;
+                  return (
+                    <button
+                      key={site.id}
+                      type="button"
+                      className={styles.exampleButton}
+                      title={targetUrl}
+                      aria-label={`Isi contoh ${site.label} (${site.caseTag}, mode ${mode === "multi" ? "Multi-Halaman" : "1 Halaman"})`}
+                      onClick={() => fillExampleUrl(targetUrl)}
+                    >
+                      <span>{site.label}</span>
+                      <span className={styles.exampleTag}>{site.caseTag}</span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
+
+            {recentItems.length > 0 && (
+              <div className={styles.recentSection}>
+                <span className={styles.examplesLabel}>Baru kamu cek</span>
+                <div className={styles.exampleButtons}>
+                  {recentItems.map((item) => (
+                    <button
+                      key={item.host}
+                      type="button"
+                      className={styles.recentButton}
+                      title={item.url}
+                      onClick={() => fillExampleUrl(item.url)}
+                    >
+                      {item.host}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         </section>
       </div>
