@@ -93,6 +93,7 @@ export default function StatementModal({
   const titleId = useId();
   const institutionInputId = useId();
   const statementUrlInputId = useId();
+  const statementUrlHintId = useId();
   const contactInputId = useId();
 
   useEffect(() => {
@@ -143,8 +144,9 @@ export default function StatementModal({
     };
   }, []);
 
-  const siteUrl = snapshot.source.finalUrl || snapshot.source.requestedUrl;
-  const host = extractHost(siteUrl);
+  const rawSiteUrl = snapshot.source.finalUrl || snapshot.source.requestedUrl;
+  const safeSiteUrl = resolveHttpUrl(rawSiteUrl) ?? "#";
+  const host = extractHost(rawSiteUrl);
   const defaultTitle = snapshot.source.siteLabel || snapshot.source.title || host;
   const displayTitle = institutionName.trim() || defaultTitle;
   const afterScore = snapshot.score
@@ -157,29 +159,29 @@ export default function StatementModal({
   const auditDate = formatTanggalIndonesia(snapshot.capturedAt);
   const remainingIssues = snapshot.summary.afterTotal ?? 0;
 
-  const contactDisplay = contactEmail.trim() || "[isi email/kontak pengelola]";
+  const contactDisplay = contactEmail.trim() || "[isi email/kontak bantuan]";
   const validStatementUrl = resolveHttpUrl(statementUrl);
-  const badgeTargetUrl = validStatementUrl ?? siteUrl;
+  const badgeTargetUrl = validStatementUrl ?? safeSiteUrl;
 
   const statementMarkdown = useMemo(() => {
     return [
-      `# Pernyataan Aksesibilitas Digital: ${displayTitle}`,
+      `# Pernyataan Aksesibilitas: ${displayTitle}`,
       "",
-      `Pengelola situs **${displayTitle}** (${siteUrl}) berkomitmen menyediakan layanan informasi elektronik yang dapat diakses oleh penyandang disabilitas dan seluruh masyarakat.`,
+      `Pengelola situs **${displayTitle}** (${safeSiteUrl}) berkomitmen membuat situs ini mudah diakses oleh semua pengunjung, termasuk penyandang disabilitas.`,
       "",
-      "## Landasan Standar & Regulasi",
-      "- **UU No. 8 Tahun 2016** tentang Penyandang Disabilitas (Pasal 19, 24, dan 105).",
-      "- **PP No. 42 Tahun 2020** tentang Aksesibilitas terhadap Permukiman, Pelayanan Publik, dan Pelindungan dari Bencana bagi Penyandang Disabilitas.",
-      "- **PermenPANRB No. 11 Tahun 2024** tentang Penyelenggaraan Pelayanan Publik Ramah Kelompok Rentan.",
+      "## Standar & Dasar Hukum",
+      "- **UU No. 8 Tahun 2016** tentang Penyandang Disabilitas.",
+      "- **PP No. 42 Tahun 2020** tentang Aksesibilitas Pelayanan Publik.",
+      "- **PermenPANRB No. 11 Tahun 2024** tentang Pelayanan Publik Ramah Kelompok Rentan.",
       "- **SNI ISO/IEC 40500** (WCAG 2.1 Level AA).",
       "",
-      "## Status Pemeriksaan Terakhir",
+      "## Hasil Pemeriksaan Terakhir",
       `- **Tanggal pemeriksaan:** ${auditDate}`,
-      `- **Skor pemeriksaan otomatis:** ${afterScore}/100 (${grade}); sebelum perbaikan otomatis: ${beforeScore}/100; sisa temuan otomatis: ${remainingIssues}.`,
-      "- **Cakupan uji otomatis:** Pemeriksaan otomatis mencakup sekitar 30 sampai 57 persen kriteria WCAG 2.1 Level AA dan tidak menggantikan pengujian manusia.",
+      `- **Skor otomatis:** ${afterScore}/100 (${grade}); sebelum perbaikan otomatis: ${beforeScore}/100; sisa temuan: ${remainingIssues}.`,
+      "- **Batas uji otomatis:** Pemeriksaan otomatis baru mencakup sekitar 30–57% kriteria WCAG 2.1 Level AA dan tetap perlu uji pengguna langsung.",
       "",
-      "## Umpan Balik & Bantuan Akses",
-      `Jika Anda menemukan kendala akses pada situs ini, silakan hubungi pengelola melalui ${contactDisplay}.`,
+      "## Laporkan Kendala Akses",
+      `Jika Anda menemui bagian yang sulit diakses atau dibaca, hubungi pengelola melalui ${contactDisplay}.`,
     ].join("\n");
   }, [
     afterScore,
@@ -189,29 +191,29 @@ export default function StatementModal({
     displayTitle,
     grade,
     remainingIssues,
-    siteUrl,
+    safeSiteUrl,
   ]);
 
   const statementHtml = useMemo(() => {
     return [
       `<section aria-labelledby="pernyataan-aksesibilitas">`,
-      `  <h1 id="pernyataan-aksesibilitas">Pernyataan Aksesibilitas Digital: ${escapeHtml(displayTitle)}</h1>`,
-      `  <p>Pengelola situs <strong>${escapeHtml(displayTitle)}</strong> (<a href="${escapeHtml(siteUrl)}">${escapeHtml(siteUrl)}</a>) berkomitmen menyediakan layanan informasi elektronik yang dapat diakses oleh penyandang disabilitas dan seluruh masyarakat.</p>`,
-      `  <h2>Landasan Standar dan Regulasi</h2>`,
+      `  <h1 id="pernyataan-aksesibilitas">Pernyataan Aksesibilitas: ${escapeHtml(displayTitle)}</h1>`,
+      `  <p>Pengelola situs <strong>${escapeHtml(displayTitle)}</strong> (<a href="${escapeHtml(safeSiteUrl)}">${escapeHtml(safeSiteUrl)}</a>) berkomitmen membuat situs ini mudah diakses oleh semua pengunjung, termasuk penyandang disabilitas.</p>`,
+      `  <h2>Standar &amp; Dasar Hukum</h2>`,
       `  <ul>`,
       `    <li><strong>UU No. 8 Tahun 2016</strong> tentang Penyandang Disabilitas.</li>`,
       `    <li><strong>PP No. 42 Tahun 2020</strong> tentang Aksesibilitas Pelayanan Publik.</li>`,
       `    <li><strong>PermenPANRB No. 11 Tahun 2024</strong> tentang Pelayanan Publik Ramah Kelompok Rentan.</li>`,
       `    <li><strong>SNI ISO/IEC 40500</strong> (WCAG 2.1 Level AA).</li>`,
       `  </ul>`,
-      `  <h2>Status Pemeriksaan Terakhir</h2>`,
+      `  <h2>Hasil Pemeriksaan Terakhir</h2>`,
       `  <ul>`,
       `    <li><strong>Tanggal pemeriksaan:</strong> ${escapeHtml(auditDate)}</li>`,
-      `    <li><strong>Skor pemeriksaan otomatis:</strong> ${afterScore}/100 (${escapeHtml(grade)}); sebelum perbaikan otomatis: ${beforeScore}/100; sisa temuan otomatis: ${remainingIssues}.</li>`,
-      `    <li><strong>Cakupan uji otomatis:</strong> Pemeriksaan otomatis mencakup sekitar 30 sampai 57 persen kriteria WCAG 2.1 Level AA dan tidak menggantikan pengujian manusia.</li>`,
+      `    <li><strong>Skor otomatis:</strong> ${afterScore}/100 (${escapeHtml(grade)}); sebelum perbaikan otomatis: ${beforeScore}/100; sisa temuan: ${remainingIssues}.</li>`,
+      `    <li><strong>Batas uji otomatis:</strong> Pemeriksaan otomatis baru mencakup sekitar 30–57% kriteria WCAG 2.1 Level AA dan tetap perlu uji pengguna langsung.</li>`,
       `  </ul>`,
-      `  <h2>Umpan Balik dan Bantuan Akses</h2>`,
-      `  <p>Jika Anda menemukan kendala akses pada situs ini, hubungi pengelola melalui ${escapeHtml(contactDisplay)}.</p>`,
+      `  <h2>Laporkan Kendala Akses</h2>`,
+      `  <p>Jika Anda menemui bagian yang sulit diakses atau dibaca, hubungi pengelola melalui ${escapeHtml(contactDisplay)}.</p>`,
       `</section>`,
     ].join("\n");
   }, [
@@ -222,7 +224,7 @@ export default function StatementModal({
     displayTitle,
     grade,
     remainingIssues,
-    siteUrl,
+    safeSiteUrl,
   ]);
 
   const standaloneHtml = useMemo(() => {
@@ -230,14 +232,16 @@ export default function StatementModal({
       {
         "@context": "https://schema.org",
         "@type": "WebPage",
-        name: `Pernyataan Aksesibilitas Digital: ${displayTitle}`,
+        name: `Pernyataan Aksesibilitas: ${displayTitle}`,
         url: badgeTargetUrl,
         dateModified: snapshot.capturedAt || new Date().toISOString(),
         accessibilitySummary: `Skor pemeriksaan otomatis ${afterScore}/100 (${grade}) mengacu pada WCAG 2.1 Level AA (SNI ISO/IEC 40500).`,
       },
       null,
       2,
-    ).replace(/</g, "\\u003c");
+    )
+      .replace(/</g, "\\u003c")
+      .replace(/>/g, "\\u003e");
 
     return [
       "<!DOCTYPE html>",
@@ -245,7 +249,7 @@ export default function StatementModal({
       "<head>",
       '  <meta charset="utf-8" />',
       '  <meta name="viewport" content="width=device-width, initial-scale=1" />',
-      `  <title>Pernyataan Aksesibilitas Digital: ${escapeHtml(displayTitle)}</title>`,
+      `  <title>Pernyataan Aksesibilitas: ${escapeHtml(displayTitle)}</title>`,
       "  <style>",
       "    body { font-family: system-ui, -apple-system, sans-serif; line-height: 1.65; color: #16181d; background: #f8fafc; margin: 0; padding: 32px 16px; }",
       "    main { max-width: 720px; margin: 0 auto; background: #ffffff; border: 1px solid rgba(15, 23, 42, 0.1); border-radius: 16px; padding: 28px 32px; }",
@@ -277,8 +281,11 @@ export default function StatementModal({
 
   const badgeSrc = badgeUrl(host);
   const badgeAlt = `AksaraNetra (Skor Otomatis): ${afterScore}/100 (${grade}) untuk ${host}`;
-  const badgeHtmlSnippet = `<a href="${escapeHtml(badgeTargetUrl)}" target="_blank" rel="noopener noreferrer"><img src="${badgeSrc}" alt="${escapeHtml(badgeAlt)}" height="20" /></a>`;
-  const badgeMarkdownSnippet = `[![${badgeAlt}](${badgeSrc})](${badgeTargetUrl})`;
+  const badgeHtmlSnippet = `<a href="${escapeHtml(badgeTargetUrl)}" target="_blank" rel="noopener noreferrer"><img src="${escapeHtml(badgeSrc)}" alt="${escapeHtml(badgeAlt)}" height="20" /></a>`;
+  const markdownTargetUrl = badgeTargetUrl
+    .replace(/\(/g, "%28")
+    .replace(/\)/g, "%29");
+  const badgeMarkdownSnippet = `[![${badgeAlt}](${badgeSrc})](${markdownTargetUrl})`;
 
   const copyPayload = async (kind: string, text: string) => {
     try {
@@ -341,7 +348,7 @@ export default function StatementModal({
             color: "var(--color-heading)",
           }}
         >
-          Publikasi &amp; Badge Skor
+          Publikasi &amp; Badge
         </h2>
         <button
           type="button"
@@ -381,7 +388,7 @@ export default function StatementModal({
           onClick={() => setActiveTab("badge")}
           onKeyDown={(e) => handleTabKeyDown(e, "badge")}
         >
-          Badge Skor SVG
+          Badge Skor
         </button>
       </div>
 
@@ -390,18 +397,6 @@ export default function StatementModal({
           {copyMessage}
         </p>
 
-        <div className={styles.guideCard}>
-          <p className={styles.guideIntro}>
-            Publikasikan status aksesibilitas situs agar pengguna tahu cakupan uji
-            otomatis dan saluran bantuan.
-          </p>
-          <ol className={styles.quickGuide}>
-            <li>1. Lengkapi info opsional</li>
-            <li>2. Salin atau unduh file</li>
-            <li>3. Pasang di footer situs</li>
-          </ol>
-        </div>
-
         <div
           role="tabpanel"
           aria-labelledby="statement-modal-tab-a"
@@ -409,16 +404,19 @@ export default function StatementModal({
         >
           <div className={styles.panelInner}>
             <div className={styles.honestyBanner}>
-              Skor otomatis ({afterScore}/100 ({grade})) mencakup sekitar 30–57%
-              kriteria WCAG 2.1 Level AA dan tidak menggantikan pengujian manusia,
-              mengacu pada UU No. 8/2016, PP No. 42/2020, PermenPANRB No.
-              11/2024, dan SNI ISO/IEC 40500.
+              Buat halaman resmi yang menjelaskan kondisi aksesibilitas situs
+              dan kontak bantuan untuk dipasang di footer web. Skor otomatis{" "}
+              <strong>
+                {afterScore}/100 ({grade})
+              </strong>{" "}
+              baru mencakup sekitar 30–57% kriteria WCAG 2.1 AA, jadi tetap
+              perlu uji pengguna langsung.
             </div>
 
             <div className={styles.fieldsGrid}>
               <div className={styles.fieldRow}>
                 <label htmlFor={institutionInputId}>
-                  Nama instansi / situs (opsional)
+                  Nama instansi / situs
                 </label>
                 <input
                   id={institutionInputId}
@@ -431,31 +429,35 @@ export default function StatementModal({
               </div>
 
               <div className={styles.fieldRow}>
-                <label htmlFor={statementUrlInputId}>
-                  URL halaman pernyataan (opsional)
-                </label>
-                <input
-                  id={statementUrlInputId}
-                  type="url"
-                  className="input"
-                  placeholder={`https://${host}/aksesibilitas`}
-                  value={statementUrl}
-                  onChange={(e) => setStatementUrl(e.target.value)}
-                />
-              </div>
-
-              <div className={styles.fieldRow}>
                 <label htmlFor={contactInputId}>
-                  Email atau kontak pengelola (opsional)
+                  Email / kontak bantuan
                 </label>
                 <input
                   id={contactInputId}
                   type="text"
                   className="input"
-                  placeholder="Contoh: ppid@instansi.go.id"
+                  placeholder="ppid@instansi.go.id"
                   value={contactEmail}
                   onChange={(e) => setContactEmail(e.target.value)}
                 />
+              </div>
+
+              <div className={`${styles.fieldRow} ${styles.fieldRowFull}`}>
+                <label htmlFor={statementUrlInputId}>
+                  Link halaman pernyataan di situsmu (opsional)
+                </label>
+                <input
+                  id={statementUrlInputId}
+                  type="url"
+                  className="input"
+                  aria-describedby={statementUrlHintId}
+                  placeholder={`https://${host}/aksesibilitas`}
+                  value={statementUrl}
+                  onChange={(e) => setStatementUrl(e.target.value)}
+                />
+                <p id={statementUrlHintId} className={styles.fieldHint}>
+                  Jika diisi, klik badge akan membuka halaman ini.
+                </p>
               </div>
             </div>
 
@@ -491,21 +493,24 @@ export default function StatementModal({
                 className={styles.renderedPreview}
                 aria-label="Pratinjau pernyataan aksesibilitas"
               >
-                <h3>Pernyataan Aksesibilitas Digital: {displayTitle}</h3>
+                <h3>Pernyataan Aksesibilitas: {displayTitle}</h3>
                 <p>
                   Pengelola situs <strong>{displayTitle}</strong> (
-                  <a href={siteUrl} target="_blank" rel="noopener noreferrer">
-                    {siteUrl}
+                  <a
+                    href={safeSiteUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    {safeSiteUrl}
                   </a>
-                  ) berkomitmen menyediakan layanan informasi elektronik yang
-                  dapat diakses oleh penyandang disabilitas dan seluruh
-                  masyarakat.
+                  ) berkomitmen membuat situs ini mudah diakses oleh semua
+                  pengunjung, termasuk penyandang disabilitas.
                 </p>
-                <h4>Landasan Standar &amp; Regulasi</h4>
+                <h4>Standar &amp; Dasar Hukum</h4>
                 <ul>
                   <li>
                     <strong>UU No. 8 Tahun 2016</strong> tentang Penyandang
-                    Disabilitas (Pasal 19, 24, dan 105).
+                    Disabilitas.
                   </li>
                   <li>
                     <strong>PP No. 42 Tahun 2020</strong> tentang Aksesibilitas
@@ -519,26 +524,26 @@ export default function StatementModal({
                     <strong>SNI ISO/IEC 40500</strong> (WCAG 2.1 Level AA).
                   </li>
                 </ul>
-                <h4>Status Pemeriksaan Terakhir</h4>
+                <h4>Hasil Pemeriksaan Terakhir</h4>
                 <ul>
                   <li>
                     <strong>Tanggal pemeriksaan:</strong> {auditDate}
                   </li>
                   <li>
-                    <strong>Skor pemeriksaan otomatis:</strong> {afterScore}/100 (
-                    {grade}); sebelum perbaikan otomatis: {beforeScore}/100; sisa
-                    temuan otomatis: {remainingIssues}.
+                    <strong>Skor otomatis:</strong> {afterScore}/100 ({grade});
+                    sebelum perbaikan otomatis: {beforeScore}/100; sisa temuan:{" "}
+                    {remainingIssues}.
                   </li>
                   <li>
-                    <strong>Cakupan uji otomatis:</strong> Sekitar 30–57%
-                    kriteria WCAG 2.1 Level AA dan tidak menggantikan pengujian
-                    manusia.
+                    <strong>Batas uji otomatis:</strong> Pemeriksaan otomatis
+                    baru mencakup sekitar 30–57% kriteria WCAG 2.1 Level AA dan
+                    tetap perlu uji pengguna langsung.
                   </li>
                 </ul>
-                <h4>Umpan Balik &amp; Bantuan Akses</h4>
+                <h4>Laporkan Kendala Akses</h4>
                 <p>
-                  Jika Anda menemukan kendala akses pada situs ini, hubungi
-                  pengelola melalui <strong>{contactDisplay}</strong>.
+                  Jika Anda menemui bagian yang sulit diakses atau dibaca,
+                  hubungi pengelola melalui <strong>{contactDisplay}</strong>.
                 </p>
               </article>
             ) : (
@@ -592,6 +597,11 @@ export default function StatementModal({
           hidden={activeTab !== "badge"}
         >
           <div className={styles.panelInner}>
+            <p className={styles.badgeLead}>
+              Tempel kode di bawah ini ke footer situs untuk menampilkan skor
+              aksesibilitas otomatis.
+            </p>
+
             <div className={styles.badgeStage}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
@@ -601,16 +611,15 @@ export default function StatementModal({
                 style={{ width: "auto", height: "20px" }}
               />
               <p className={styles.badgeNote}>
-                Skor ditampilkan dalam format{" "}
+                Badge menampilkan skor otomatis{" "}
                 <strong>
                   {afterScore}/100 ({grade})
                 </strong>{" "}
-                dan menaut ke{" "}
+                dan saat diklik membuka{" "}
                 {validStatementUrl
-                  ? "URL halaman pernyataan yang Anda isi"
-                  : "alamat situs target"}
-                . Label &ldquo;Skor Otomatis&rdquo; menandai hasil uji mesin,
-                bukan bukti kepatuhan WCAG 100% tanpa uji pengguna.
+                  ? "link halaman pernyataan yang kamu isi di tab Pernyataan Aksesibilitas"
+                  : "alamat situs ini (isi Link halaman pernyataan di tab pertama agar badge mengarah ke sana)"}
+                .
               </p>
             </div>
 

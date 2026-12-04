@@ -1,246 +1,108 @@
-# Dokumentasi Teknis AksaraNetra
+# Dokumentasi AksaraNetra
 
-Panduan ini ditujukan bagi pengembang yang ingin menjalankan, menguji, atau men-deploy AksaraNetra. Untuk gambaran umum non-teknis bagi pembaca umum, lihat [README utama](../README.md).
+AksaraNetra adalah alat audit dan perbaikan aksesibilitas web untuk portal publik di Indonesia. Aplikasi ini membantu pengelola situs mengecek kendala aksesibilitas (seperti kontras warna, label form, struktur heading, dan dukungan pembaca layar) serta menyiapkan halaman pernyataan aksesibilitas beserta badge skornya.
 
----
+## Regulasi & Standar Acuan
 
-## 1. Arsitektur Sistem
+- **UU No. 8 Tahun 2016** tentang Penyandang Disabilitas (hak akses informasi dan layanan publik).
+- **PP No. 42 Tahun 2020** tentang Aksesibilitas terhadap Permukiman, Pelayanan Publik, dan Pelindungan dari Bencana bagi Penyandang Disabilitas.
+- **PermenPANRB No. 11 Tahun 2024** tentang Penyelenggaraan Sistem Pemerintahan Berbasis Elektronik (SPBE) yang ramah disabilitas.
+- **SNI ISO/IEC 40500** (WCAG 2.1 Level AA) sebagai standar teknis pengujian otomatis.
 
-AksaraNetra menggunakan arsitektur monorepo dengan tiga komponen utama:
+> Pemeriksaan otomatis mencakup sekitar 30–57% kriteria WCAG 2.1 AA. Untuk hasil yang utuh, tetap lakukan uji manual menggunakan keyboard dan pembaca layar (seperti NVDA).
 
-- **Frontend**: Next.js 16 (App Router), React 19, TypeScript, CSS Modules, Lucide React, Framer Motion.
-- **Backend**: PHP 8.2+ / Laravel 11 (API-only) dengan SQLite (WAL mode) dan background queue worker (`php artisan audit:work`). Backend Node.js lama masih tersedia di `backend/` sebagai legacy fallback.
-- **Engine Audit**: Node.js 22+ dan Playwright Chromium headless (`engine/`) untuk inspeksi DOM nyata, rendering visual, komputasi kontras warna, pembuatan Mode Baca, serta ekspor laporan.
+## Arsitektur Singkat
+
+1. **Frontend (`src/`)**: Aplikasi Next.js 16 (React 19 + TypeScript) di port `3000`.
+   - Halaman `/periksa` untuk memasukkan URL target (mode 1 halaman atau multi-halaman) serta mencoba contoh situs per sektor (`Pemda`, `Kementerian`, `Kampus`, `RS`, `BUMN`).
+   - Halaman hasil menampilkan ringkasan skor, daftar temuan, pratinjau perbaikan, serta modal **Publikasi & Badge** untuk membuat pernyataan aksesibilitas (HTML + JSON-LD / Markdown) dan menyematkan badge SVG.
+2. **Backend (`php-backend/`)**: API Laravel 11 + PHP 8.3 di port `8787` yang menerima antrean audit, menyimpan hasil (SQLite lokal atau PostgreSQL HA), mengelola artefak (lokal atau GCS), dan menyajikan endpoint publik `GET /badges/{domain}.svg`.
+3. **Engine (`engine/`)**: Runner Playwright + Chromium (`v0.3.0`) yang menjalankan pemeriksaan aksesibilitas (`axe-core` & `accessibility-checker-engine`), mengambil screenshot, dan menghasilkan laporan terstruktur untuk worker PHP.
+
+## Struktur Folder
 
 ```text
- +--------------------------------------------------------------------------+
- |                       Next.js Frontend (Port 3000)                       |
- +--------------------------------------------------------------------------+
-             |                                              ^
-             | POST /audits (Mulai Audit)                   | Polling status &
-             | GET  /audits/cache (Cek Cache)               | Ambil hasil
-             v                                              |
- +--------------------------------------------------------------------------+
- |                     PHP Backend / Laravel (Port 8787)                    |
- | - RESTful API (CORS, Rate Limiting, Validasi Request)                    |
- | - SQLite DB (/data/jobs.sqlite dengan Write-Ahead Logging)               |
- | - Token HMAC-SHA256 & Proteksi Akses Artefak                             |
- +--------------------------------------------------------------------------+
-             |                                              ^
-             | Antrean Tugas (Queue Job)                    | Update progress &
-             v                                              | Simpan artefak
- +--------------------------------------------------------------------------+
- |                   Audit Worker (php artisan audit:work)                  |
- | - Memproses antrean satu per satu secara sekuensial (Concurrency: 1)     |
- | - Manajemen timeout, recovery saat crash, dan pembersihan artefak        |
- +--------------------------------------------------------------------------+
-             |
-             | Memanggil via CLI Bridge (bridge/audit-cli.mjs)
-             v
- +--------------------------------------------------------------------------+
- |                      Engine Audit (engine/src)                           |
- | - Playwright + Headless Chromium                                         |
- | - Penilaian WCAG 2.1 AA, Reader View, Screenshot, & Report Renderer      |
- +--------------------------------------------------------------------------+
+.
+├── src/                  # Frontend Next.js (halaman /periksa, hasil, komponen UI)
+├── php-backend/          # Backend API Laravel + worker audit:work
+├── engine/               # Engine audit Playwright + Chromium (v0.3.0)
+├── infra/                # Konfigurasi Terraform (GCP) & monitoring
+├── public/               # Aset statis publik
+├── tests/                # Contract test frontend & test deployment Python
+└── docs/                 # Dokumentasi proyek
 ```
 
----
+## Menjalankan Secara Lokal
 
-## 2. Prasyarat Sistem
+### 1. Siapkan Environment
 
-Sebelum menjalankan proyek secara lokal, pastikan perangkat Anda sudah terpasang:
-
-1. **Node.js**: Versi `20.x` atau `22.x+` (disarankan `v22+`) dan **npm**.
-2. **PHP**: Versi `8.2+` atau `8.3+` dengan ekstensi aktif:
-   - `pdo_sqlite`
-   - `sqlite3`
-   - `mbstring`
-   - `openssl`
-   - `curl`
-3. **Composer**: Versi `2.x+`.
-4. *(Opsional)* **Docker & Docker Compose**: Jika ingin menjalankan backend di dalam container.
-
----
-
-## 3. Setup Awal (Instalasi)
-
-### Langkah 1: Setup Engine & Browser Chromium
-
-Audit membutuhkan Chromium headless dari Playwright:
+Salin file contoh environment di root dan `php-backend/`:
 
 ```bash
-cd engine
-npm install
-npx playwright install chromium
-cd ..
+cp .env.example .env.local
+cp php-backend/.env.example php-backend/.env
 ```
 
-### Langkah 2: Setup Backend PHP
-
-Buka folder `php-backend`, pasang dependensi PHP, salin template environment, lalu jalankan migrasi SQLite:
-
-```bash
-cd php-backend
-composer install
-cp .env.example .env
-php artisan migrate
-cd ..
-```
-
-*(Di Windows PowerShell, gunakan `copy .env.example .env` jika `cp` tidak tersedia.)*
-
-### Langkah 3: Setup Frontend Next.js
-
-Pasang dependensi frontend di root proyek dan buat file `.env.local`:
-
-```bash
-npm install
-```
-
-Isi `.env.local` di root proyek dengan konfigurasi berikut:
+Pastikan di `.env.local` mengarah ke backend lokal:
 
 ```env
 NEXT_PUBLIC_AUDIT_API_URL=http://localhost:8787
 NEXT_PUBLIC_BACKEND_URL=http://localhost:8787
 ```
 
----
+Di `php-backend/.env`, nilai penting yang perlu diperhatikan:
+- `PORT=8787` dan `HOST=127.0.0.1`
+- `FRONTEND_ORIGINS=http://localhost:3000`
+- `BACKEND_SECRET` minimal 32 karakter
+- `AUDIT_TIMEOUT_MS=240000` (disarankan 4 menit untuk audit multi-halaman)
 
-## 4. Menjalankan Aplikasi
-
-AksaraNetra membutuhkan tiga layanan aktif secara bersamaan: Frontend, Backend HTTP API, dan Backend Audit Worker.
-
-### Cara 1: Terminal Lokal (Pengembangan)
-
-Buka 3 terminal terpisah dari root proyek:
-
-1. **Terminal 1: Backend HTTP API Server**
-   ```bash
-   cd php-backend
-   php artisan serve --port=8787
-   ```
-   API aktif di `http://127.0.0.1:8787`.
-
-2. **Terminal 2: Backend Audit Worker**
-   ```bash
-   cd php-backend
-   php artisan audit:work
-   ```
-   Worker ini mengeksekusi antrean audit dan browser Playwright saat pengguna memulai pemeriksaan.
-
-3. **Terminal 3: Frontend Next.js**
-   ```bash
-   npm run dev
-   ```
-   Web UI aktif di `http://localhost:3000` dan halaman pemeriksaan di `http://localhost:3000/periksa`.
-
-### Cara 2: Backend via Docker
+### 2. Install Dependency
 
 ```bash
-cd php-backend
-docker compose up --build -d
+# Root (Next.js)
+npm install
+
+# Engine (Playwright + Chromium)
+npm run engine:install
+
+# PHP Backend
+cd php-backend && composer install
 ```
 
-Lalu jalankan frontend di root proyek:
+### 3. Jalankan 3 Proses Utama
+
+Buka 3 terminal terpisah:
 
 ```bash
+# Terminal 1: Frontend Next.js (http://localhost:3000)
 npm run dev
+
+# Terminal 2: PHP Backend API (http://127.0.0.1:8787)
+cd php-backend && php artisan serve --host=127.0.0.1 --port=8787
+
+# Terminal 3: Worker antrean audit
+cd php-backend && php artisan audit:work
 ```
 
-Untuk menghentikan container Docker:
+Atau jalankan semuanya lewat Docker Compose:
 
 ```bash
-cd php-backend
-docker compose down
+docker compose up --build
 ```
 
-### Verifikasi Health Check Backend
+## Verifikasi & Pengujian
 
 ```bash
-curl http://localhost:8787/health
-```
+# Type-check & lint frontend
+npx tsc --noEmit
+npm run lint
 
----
-
-## 5. Variabel Lingkungan (Environment Variables)
-
-### Frontend (`.env.local` di root)
-
-| Variabel | Default | Keterangan |
-|---|---|---|
-| `NEXT_PUBLIC_AUDIT_API_URL` | `http://localhost:8787` | URL endpoint backend PHP yang dipanggil browser |
-| `NEXT_PUBLIC_BACKEND_URL` | `http://localhost:8787` | URL backend fallback untuk kompatibilitas tautan |
-
-### Backend (`php-backend/.env`)
-
-| Variabel | Default | Keterangan |
-|---|---|---|
-| `PORT` | `8787` | Port server HTTP backend |
-| `FRONTEND_ORIGINS` | `http://localhost:3000` | Domain asal yang diizinkan oleh CORS (pisahkan koma) |
-| `BACKEND_SECRET` | *(string rahasia)* | Kunci HMAC SHA-256 untuk token audit (min. 32 karakter di produksi) |
-| `BACKEND_DATA_DIR` | `./data` | Lokasi database SQLite dan artefak hasil audit |
-| `AUDIT_RATE_LIMIT` | `10` | Batas maksimum audit per IP per jam |
-| `AUDIT_TIMEOUT_MS` | `180000` | Batas waktu eksekusi Playwright dalam milidetik |
-| `CHROMIUM_LOW_RESOURCE_MODE` | `1` | Nilai `1` untuk hemat RAM di environment terbatas |
-
----
-
-## 6. Pengujian & Quality Checks
-
-```bash
-# 1. Unit & feature test Backend PHP
-cd php-backend
-composer test
-cd ..
-
-# 2. Pengujian engine audit
-npm run engine:test
-
-# 3. Kontrak frontend, aksesibilitas internal, dan kepatuhan regulasi
+# Contract test frontend
 npm run test:frontend
 
-# 4. Uji paritas Node vs PHP (42 skenario HTTP)
-node php-backend/scripts/parity-check.mjs
+# Unit & integration test engine
+cd engine && npm test
 
-# 5. Uji alur end-to-end frontend ke backend PHP (membutuhkan server & worker aktif)
-node php-backend/scripts/test-frontend-flow.mjs
+# Test PHP backend
+cd php-backend && php vendor/bin/phpunit
 ```
-
----
-
-## 7. Struktur Direktori & Dokumentasi Modul
-
-```text
-├── src/                  # Frontend Next.js 16 (App Router, komponen UI)
-├── php-backend/          # Backend Laravel 11 API-only + bridge + worker
-├── engine/               # Engine Playwright + axe-core + remediasi + reader
-├── backend/              # Legacy Node.js backend
-├── infra/                # Terraform IaC & konfigurasi HA GCP
-├── public/               # Aset statis frontend & sampel data demo
-├── tests/                # Contract tests frontend & deploy checks
-├── docs/                 # Dokumentasi teknis pengembang
-└── README.md             # Penjelasan umum untuk pembaca non-teknis
-```
-
-Dokumentasi teknis lanjutan per modul:
-
-- [Dokumentasi PHP Backend](../php-backend/README.md)
-- [Dokumentasi Engine Audit](../engine/README.md)
-- [Panduan Penggunaan Engine](../engine/PANDUAN.md)
-- [Dokumentasi Legacy Node Backend](../backend/README.md)
-- [Dokumentasi Terraform GCP](../infra/terraform/README.md)
-- [Checklist Rilis High Availability](../infra/ha/README.md)
-
----
-
-## 8. Masalah Umum (Troubleshooting)
-
-1. **Chromium Executable Not Found**: Browser Chromium Playwright belum terpasang. Jalankan `cd engine && npx playwright install chromium`.
-2. **Audit berstatus "Sedang Mengantre" terus-menerus**: Worker belum dijalankan. Pastikan `php artisan audit:work` berjalan di terminal terpisah.
-3. **CORS Blocked saat Frontend memanggil Backend**: URL frontend berbeda dengan `FRONTEND_ORIGINS` di `php-backend/.env`. Pastikan nilainya sesuai (misal `http://localhost:3000`).
-
----
-
-## 9. Lisensi
-
-Proyek ini menggunakan lisensi MIT. Lihat berkas [LICENSE](../LICENSE) dan [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).

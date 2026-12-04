@@ -60,14 +60,6 @@ jobs:
           cache-dependency-path: package-lock.json
       - name: Install backend dependencies
         run: npm ci
-      - name: Legacy backend checks
-        if: ${{ !cancelled() }}
-        timeout-minutes: 3
-        run: npm run backend:check
-      - name: Legacy backend tests
-        if: ${{ !cancelled() }}
-        timeout-minutes: 5
-        run: npm run backend:test
       - uses: shivammathur/setup-php@v2
         if: ${{ !cancelled() }}
         with:
