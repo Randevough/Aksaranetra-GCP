@@ -17,6 +17,18 @@ class AksaraCorsMiddleware
 
     public function handle(Request $request, Closure $next): Response
     {
+        if ($this->isPublicBadgeRequest($request)) {
+            if ($request->isMethod('OPTIONS')) {
+                $response = response()->noContent();
+                $response->headers->remove('content-type');
+                $response->headers->remove('cache-control');
+                return $this->attachPublicBadgeCorsHeaders($response);
+            }
+
+            $response = $next($request);
+            return $this->attachPublicBadgeCorsHeaders($response);
+        }
+
         $config = $this->config ?? app(AksaraConfig::class);
         $origin = $request->header('origin');
 
@@ -61,6 +73,23 @@ class AksaraCorsMiddleware
         $response->headers->set('access-control-allow-headers', 'Authorization, Content-Type');
         $response->headers->set('access-control-allow-credentials', 'true');
         $response->headers->set('access-control-max-age', '600');
+
+        return $response;
+    }
+
+    private function isPublicBadgeRequest(Request $request): bool
+    {
+        return $request->is('badges/*')
+            && in_array($request->getMethod(), ['GET', 'HEAD', 'OPTIONS'], true);
+    }
+
+    private function attachPublicBadgeCorsHeaders(Response $response): Response
+    {
+        $response->headers->set('access-control-allow-origin', '*');
+        $response->headers->set('access-control-allow-methods', 'GET, HEAD, OPTIONS');
+        $response->headers->set('access-control-allow-headers', 'Content-Type');
+        $response->headers->set('access-control-max-age', '600');
+        $response->headers->set('cross-origin-resource-policy', 'cross-origin');
 
         return $response;
     }

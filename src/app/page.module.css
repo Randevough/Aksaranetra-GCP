@@ -86,19 +86,6 @@
   margin-top: 28px;
 }
 
-.heroLinkGhost {
-  color: var(--color-text);
-  font-weight: 700;
-  font-size: 15px;
-  text-decoration: underline;
-  text-underline-offset: 4px;
-  text-decoration-color: var(--color-border-strong);
-}
-
-.heroLinkGhost:hover {
-  text-decoration-color: var(--color-text);
-}
-
 /* --- Carousel preview di bawah hero (infinite realtime ticker) --- */
 
 .carouselWrap {

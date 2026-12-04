@@ -10,7 +10,6 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
   BookOpen,
-  ClipboardCheck,
   Download,
   ExternalLink,
   Eye,
@@ -21,14 +20,8 @@ import {
 } from "lucide-react";
 import type { AuditResult, ImpactLevel, Snapshot } from "@/lib/audit-api";
 import { artifactUrl } from "@/lib/audit-api";
-import { DEMO_AUDITS } from "@/lib/demo-audits";
 import ScoreOverview from "./ScoreOverview";
 import Wave2Diagnostics from "./Wave2Diagnostics";
-import {
-  FASTPASS_TOTAL_ITEMS,
-  readFastPassSummary,
-  type FastPassSummary,
-} from "./wave2-types";
 import styles from "@/app/result/page.module.css";
 import skeletonStyles from "./WorkspaceSkeleton.module.css";
 
@@ -77,20 +70,11 @@ const WebReaderPanel = dynamic(() => import("./WebReaderPanel"), {
   ),
 });
 
-const GuidedFastPass = dynamic(() => import("./GuidedFastPass"), {
-  loading: () => (
-    <PanelSkeleton
-      label="Memuat daftar cek manual..."
-      heightClass={skeletonStyles.skeletonManual}
-    />
-  ),
-});
-
 const StatementModal = dynamic(() => import("./StatementModal"), {
   ssr: false,
 });
 
-type WorkspaceTab = "visual" | "issues" | "reader" | "manual";
+type WorkspaceTab = "visual" | "issues" | "reader";
 
 const BULAN = [
   "Januari",
@@ -181,11 +165,9 @@ function buildFallbackCsv(snapshot: Snapshot) {
 
 export default function ResultWorkspace({
   data,
-  isDemo = false,
   headingRef,
 }: {
   data: AuditResult;
-  isDemo?: boolean;
   headingRef?: React.RefObject<HTMLHeadingElement | null>;
 }) {
   const snapshot = data.result.snapshot;
@@ -196,7 +178,6 @@ export default function ResultWorkspace({
     visual: true,
     issues: false,
     reader: false,
-    manual: false,
   });
   const [severityFilter, setSeverityFilter] = useState<ImpactLevel | "all">("all");
   const [selectedIssueId, setSelectedIssueId] = useState<string | null>(
@@ -204,12 +185,6 @@ export default function ResultWorkspace({
   );
   const [statementOpen, setStatementOpen] = useState(false);
   const [statementMounted, setStatementMounted] = useState(false);
-  const [fastPassSummary, setFastPassSummary] = useState<FastPassSummary>({
-    total: FASTPASS_TOTAL_ITEMS,
-    checked: 0,
-    passed: 0,
-    failed: 0,
-  });
 
   const localHeadingRef = useRef<HTMLHeadingElement | null>(null);
   const resolvedHeadingRef = headingRef ?? localHeadingRef;
@@ -218,7 +193,6 @@ export default function ResultWorkspace({
     visual: null,
     issues: null,
     reader: null,
-    manual: null,
   });
 
   const readerHref = artifactUrl(data.links.reader);
@@ -296,7 +270,7 @@ export default function ResultWorkspace({
     [switchToTab],
   );
 
-  const tabOrder: WorkspaceTab[] = ["visual", "issues", "reader", "manual"];
+  const tabOrder: WorkspaceTab[] = ["visual", "issues", "reader"];
   const handleWorkspaceTabKeyDown = (
     e: KeyboardEvent<HTMLButtonElement>,
     current: WorkspaceTab,
@@ -316,7 +290,6 @@ export default function ResultWorkspace({
   };
 
   const openStatementModal = () => {
-    setFastPassSummary(readFastPassSummary(data.job.jobId));
     setStatementMounted(true);
     setStatementOpen(true);
   };
@@ -325,23 +298,6 @@ export default function ResultWorkspace({
 
   return (
     <main className={styles.resultContainer}>
-      {isDemo && (
-        <div className={styles.demoSwitcher} aria-label="Pilihan data demo">
-          <span>Demo:</span>
-          <div className={styles.demoPills}>
-            {DEMO_AUDITS.map((preset) => (
-              <Link
-                key={preset.slug}
-                href={`/result?demo=${encodeURIComponent(preset.slug)}`}
-                className={styles.demoPillLink}
-              >
-                {preset.label}
-              </Link>
-            ))}
-          </div>
-        </div>
-      )}
-
       <header className={styles.compactHeader}>
         <div className={styles.headerMain}>
           <div className={styles.headerMetaRow}>
@@ -372,9 +328,7 @@ export default function ResultWorkspace({
           </p>
 
           <p className={styles.disclaimerFootnote}>
-            {isDemo
-              ? "Simulasi demo. Situs asli tidak diubah."
-              : "Pratinjau pemeriksaan. Situs asli tidak diubah."}
+            Pratinjau pemeriksaan. Situs asli tidak diubah.
           </p>
         </div>
 
@@ -490,7 +444,7 @@ export default function ResultWorkspace({
               >
                 <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
                   <ShieldCheck size={15} strokeWidth={1.75} aria-hidden="true" />
-                  <span>Pernyataan &amp; Badge</span>
+                  <span>Publikasi &amp; Badge</span>
                 </span>
               </button>
             </div>
@@ -584,25 +538,6 @@ export default function ResultWorkspace({
               <span>Web Reader</span>
             </span>
           </button>
-
-          <button
-            ref={(el) => {
-              tabRefs.current.manual = el;
-            }}
-            id="workspace-tab-manual"
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "manual"}
-            tabIndex={activeTab === "manual" ? 0 : -1}
-            className={styles.workspaceTabBtn}
-            onClick={() => switchToTab("manual")}
-            onKeyDown={(e) => handleWorkspaceTabKeyDown(e, "manual")}
-          >
-            <span style={{ display: "inline-flex", alignItems: "center", gap: "7px" }}>
-              <ClipboardCheck size={15} strokeWidth={1.75} aria-hidden="true" />
-              <span>Cek Manual</span>
-            </span>
-          </button>
         </div>
 
         <div
@@ -658,18 +593,6 @@ export default function ResultWorkspace({
             )}
           </div>
         </div>
-
-        <div
-          role="tabpanel"
-          aria-labelledby="workspace-tab-manual"
-          hidden={activeTab !== "manual"}
-        >
-          <div className={styles.workspacePanel}>
-            {(activeTab === "manual" || visitedTabs.manual) && (
-              <GuidedFastPass key={data.job.jobId} jobId={data.job.jobId} />
-            )}
-          </div>
-        </div>
       </section>
 
       {statementMounted && (
@@ -677,8 +600,6 @@ export default function ResultWorkspace({
           open={statementOpen}
           onClose={() => setStatementOpen(false)}
           snapshot={snapshot}
-          fastPass={fastPassSummary}
-          isDemo={isDemo}
         />
       )}
     </main>

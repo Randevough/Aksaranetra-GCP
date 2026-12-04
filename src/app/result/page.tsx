@@ -34,7 +34,6 @@ function ResultPageContent() {
     phase,
     job,
     result,
-    isDemo,
     isReconnecting,
     cacheInfo,
     failure,
@@ -63,7 +62,6 @@ function ResultPageContent() {
     return (
       <ResultWorkspace
         data={result}
-        isDemo={isDemo}
         headingRef={phaseHeadingRef}
       />
     );

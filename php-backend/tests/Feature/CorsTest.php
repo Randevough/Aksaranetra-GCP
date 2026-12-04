@@ -94,6 +94,39 @@ class CorsTest extends TestCase
         $this->assertFalse($response->headers->has('access-control-allow-origin'));
     }
 
+    public function test_badges_allow_any_origin_and_send_corp_header_while_audits_stay_strict(): void
+    {
+        $badgeGet = $this->get('/badges/instansi.go.id.svg', [
+            'Origin' => 'https://evil.test',
+        ]);
+        $badgeGet->assertStatus(200);
+        $badgeGet->assertHeader('access-control-allow-origin', '*');
+        $badgeGet->assertHeader('cross-origin-resource-policy', 'cross-origin');
+        $this->assertFalse($badgeGet->headers->has('access-control-allow-credentials'));
+
+        $badgeHead = $this->call('HEAD', '/badges/instansi.go.id.svg', [], [], [], [
+            'HTTP_ORIGIN' => 'https://external-portal.go.id',
+        ]);
+        $badgeHead->assertStatus(200);
+        $badgeHead->assertHeader('access-control-allow-origin', '*');
+        $badgeHead->assertHeader('cross-origin-resource-policy', 'cross-origin');
+
+        $badgeOptions = $this->call('OPTIONS', '/badges/instansi.go.id.svg', [], [], [], [
+            'HTTP_ORIGIN' => 'https://external-portal.go.id',
+        ]);
+        $badgeOptions->assertStatus(204);
+        $badgeOptions->assertHeader('access-control-allow-origin', '*');
+        $badgeOptions->assertHeader('access-control-allow-methods', 'GET, HEAD, OPTIONS');
+        $badgeOptions->assertHeader('cross-origin-resource-policy', 'cross-origin');
+        $this->assertEmpty($badgeOptions->getContent());
+
+        $auditBlocked = $this->get('/audits/cache?url=https://instansi.go.id', [
+            'Origin' => 'https://evil.test',
+        ]);
+        $auditBlocked->assertStatus(403);
+        $auditBlocked->assertJson(['error' => 'origin-not-allowed']);
+    }
+
     public function test_artifact_reader_attaches_cors_headers_for_binary_file_response(): void
     {
         $tempDir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'aksara-cors-local-' . uniqid();

@@ -595,8 +595,11 @@ export function artifactUrl(path: string) {
 export function badgeUrl(domain: string): string {
   const normalized = domain
     .trim()
+    .toLowerCase()
     .replace(/^https?:\/\//i, "")
     .replace(/\/.*$/, "")
+    .replace(/:\d+$/, "")
+    .replace(/^www\./i, "")
     .replace(/\.svg$/i, "");
   return `${AUDIT_API_BASE}/badges/${encodeURIComponent(normalized)}.svg`;
 }

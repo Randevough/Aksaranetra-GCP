@@ -335,12 +335,6 @@ export default function Home() {
             <a href="#cara-kerja" className="btn btn-secondary">
               Lihat cara kerja
             </a>
-            <Link
-              href="/result?demo=pemprov-sulsel-demo"
-              className={styles.heroLinkGhost}
-            >
-              Lihat Demo Interaktif
-            </Link>
           </div>
         </div>
         {/* Screenshot carousel di bawah hero */}

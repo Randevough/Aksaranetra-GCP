@@ -86,7 +86,7 @@ class AuditBadgeController
             default => '#be123c',
         };
 
-        return ["{$afterScore}/100 · {$grade}", $color];
+        return ["{$afterScore}/100 ({$grade})", $color];
     }
 
     private function renderSvg(string $leftText, string $rightText, string $rightColor, string $domain): string
