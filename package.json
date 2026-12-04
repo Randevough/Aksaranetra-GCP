@@ -9,11 +9,7 @@
     "lint": "eslint",
     "engine:install": "cd engine && npm install && npx playwright install chromium",
     "engine:test": "cd engine && npm test",
-    "build:data": "cd engine && DATA_DIR=../public/data node scripts/build-data.mjs",
-    "test:reader": "cd engine && READER_FILE=../public/data/sulselprov/reader.html node scripts/test-reader.mjs",
-    "backend:start": "cd backend && npm start",
-    "backend:test": "cd backend && npm test",
-    "backend:check": "cd backend && npm run check",
+    "test:reader": "cd engine && npm run test:reader",
     "test:frontend": "node --test tests/frontend-contract.test.mjs"
   },
   "dependencies": {

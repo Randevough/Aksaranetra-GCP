@@ -8,7 +8,6 @@ import {
   type FormEvent,
 } from "react";
 import { useRouter } from "next/navigation";
-import { Shuffle } from "lucide-react";
 import type { AuditMode } from "@/lib/audit-api";
 import {
   CURATED_EXAMPLE_SITES,
@@ -56,7 +55,6 @@ export default function PeriksaPage() {
   const [mode, setMode] = useState<AuditMode>("single");
   const [error, setError] = useState("");
   const [sector, setSector] = useState<ExampleSector>("Pemda");
-  const [shuffleOffset, setShuffleOffset] = useState(0);
   const [recentItems, setRecentItems] = useState<RecentQuickItem[]>([]);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const router = useRouter();
@@ -88,13 +86,9 @@ export default function PeriksaPage() {
     }
   }, []);
 
-  const sectorPool = CURATED_EXAMPLE_SITES.filter(
+  const visibleExamples = CURATED_EXAMPLE_SITES.filter(
     (site) => site.sector === sector,
-  );
-  const visibleExamples = Array.from(
-    { length: Math.min(3, sectorPool.length) },
-    (_, idx) => sectorPool[(shuffleOffset + idx) % sectorPool.length],
-  );
+  ).slice(0, 3);
 
   const fillExampleUrl = (nextUrl: string) => {
     setUrl(nextUrl);
@@ -222,19 +216,8 @@ export default function PeriksaPage() {
               <div className={styles.examplesHeader}>
                 <span className={styles.examplesLabel}>Coba contoh</span>
                 <span className={styles.modeNote}>
-                  {mode === "multi"
-                    ? "Mengisi beranda portal (3 halaman)"
-                    : "Mengisi halaman spesifik (1 halaman)"}
+                  Klik salah satu untuk langsung isi alamat
                 </span>
-                <button
-                  type="button"
-                  className={styles.shuffleButton}
-                  aria-label="Acak contoh situs"
-                  onClick={() => setShuffleOffset((prev) => prev + 1)}
-                >
-                  <Shuffle size={13} strokeWidth={2} aria-hidden="true" />
-                  <span>Acak</span>
-                </button>
               </div>
 
               <div
@@ -248,10 +231,7 @@ export default function PeriksaPage() {
                     type="button"
                     className={styles.sectorChip}
                     aria-pressed={sector === item}
-                    onClick={() => {
-                      setSector(item);
-                      setShuffleOffset(0);
-                    }}
+                    onClick={() => setSector(item)}
                   >
                     {item}
                   </button>
@@ -268,11 +248,10 @@ export default function PeriksaPage() {
                       type="button"
                       className={styles.exampleButton}
                       title={targetUrl}
-                      aria-label={`Isi contoh ${site.label} (${site.caseTag}, mode ${mode === "multi" ? "Multi-Halaman" : "1 Halaman"})`}
+                      aria-label={`Isi contoh ${site.label} (${site.caseTag})`}
                       onClick={() => fillExampleUrl(targetUrl)}
                     >
-                      <span>{site.label}</span>
-                      <span className={styles.exampleTag}>{site.caseTag}</span>
+                      {site.label}
                     </button>
                   );
                 })}
