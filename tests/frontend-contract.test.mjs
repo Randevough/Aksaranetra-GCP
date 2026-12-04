@@ -243,7 +243,7 @@ test("Wave 2 performance, SEO, code splitting, and diagnostic UI contracts hold"
 
   assert.match(statementModal, /showModal/);
   assert.match(statementModal, /badgeUrl/);
-  assert.match(statementModal, /Publikasi &amp; Badge Skor/);
+  assert.match(statementModal, /Publikasi &amp; Badge/);
   assert.match(statementModal, /AksaraNetra \(Skor Otomatis\)/);
   assert.match(statementModal, /Pernyataan Aksesibilitas/);
   assert.match(statementModal, /height=\{20\}/);
@@ -252,6 +252,7 @@ test("Wave 2 performance, SEO, code splitting, and diagnostic UI contracts hold"
   assert.match(statementModal, /Pratinjau/);
   assert.match(statementModal, /Unduh \.html/);
   assert.match(statementModal, /application\/ld\+json/);
+  assert.match(statementModal, /\\u003e/);
   assert.match(statementModal, /statementUrl/);
 
   assert.match(resultWorkspace, /Publikasi &amp; Badge/);
@@ -264,10 +265,14 @@ test("Wave 2 performance, SEO, code splitting, and diagnostic UI contracts hold"
   assert.match(exampleSitesFile, /Kampus/);
   assert.match(exampleSitesFile, /RS/);
   assert.match(exampleSitesFile, /BUMN/);
+  assert.match(exampleSitesFile, /rsudrsoetomo\.jatimprov\.go\.id/);
+  assert.match(exampleSitesFile, /rsa\.ugm\.ac\.id/);
+  assert.match(exampleSitesFile, /rsudtarakan\.jakarta\.go\.id/);
+  assert.doesNotMatch(exampleSitesFile, /rsupfatmawati|rshs\.or\.id|rscm\.co\.id/i);
   assert.match(periksaPage, /EXAMPLE_SECTORS/);
   assert.match(periksaPage, /readRecentAudits/);
   assert.match(periksaPage, /Baru kamu cek/);
-  assert.match(periksaPage, /Acak/);
+  assert.doesNotMatch(periksaPage, /Acak|Shuffle/);
 });
 
 test("Neutral-First Precision design tokens exist in globals.css", () => {
