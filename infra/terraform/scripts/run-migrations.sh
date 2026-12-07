@@ -12,16 +12,19 @@ command -v gcloud >/dev/null 2>&1 || {
 }
 
 for ((attempt = 1; attempt <= MAX_ATTEMPTS; attempt++)); do
-  instance_row="$(
+  instances="$(
     gcloud compute instance-groups managed list-instances "$MIG_NAME" \
       --project "$PROJECT_ID" \
       --region "$REGION" \
-      --format='csv[no-heading](instance.basename(),instance.zone.basename())' \
-      2>/dev/null | head -n 1 || true
+      --filter='instanceStatus=RUNNING' \
+      --format='value(instance)'
   )"
 
-  if [[ -n "$instance_row" ]]; then
-    IFS=',' read -r instance_name instance_zone <<<"$instance_row"
+  while IFS= read -r instance_url; do
+    [[ "$instance_url" =~ (^|/)zones/([a-z0-9-]+)/instances/([a-z0-9-]+)$ ]] || continue
+    instance_zone="${BASH_REMATCH[2]}"
+    instance_name="${BASH_REMATCH[3]}"
+
     if gcloud compute ssh "$instance_name" \
       --project "$PROJECT_ID" \
       --zone "$instance_zone" \
@@ -31,11 +34,11 @@ for ((attempt = 1; attempt <= MAX_ATTEMPTS; attempt++)); do
       echo "Database migration completed on ${instance_name}."
       exit 0
     fi
-  fi
+  done <<< "$instances"
 
   echo "Migration target is not ready yet (${attempt}/${MAX_ATTEMPTS}); retrying in 15 seconds..."
   sleep 15
 done
 
-echo "No MIG instance became ready for migration within 20 minutes." >&2
+echo "Database migration did not succeed after ${MAX_ATTEMPTS} attempts. Check the MIG and SSH logs above." >&2
 exit 1
