@@ -63,6 +63,7 @@ RUN cd engine \
 
 # 4. Copy optimized PHP vendor + source files (only what is needed)
 COPY --from=php-builder /app/php-backend/vendor ./php-backend/vendor
+COPY php-backend/composer.json ./php-backend/composer.json
 COPY engine/src ./engine/src
 COPY php-backend/app ./php-backend/app
 COPY php-backend/bootstrap ./php-backend/bootstrap
