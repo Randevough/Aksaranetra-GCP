@@ -1,44 +1,21 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-PROJECT_ID="$1"
-REGION="$2"
-MIG_NAME="$3"
-MAX_ATTEMPTS=80
+if [[ $# -ne 3 || -z "$1" || -z "$2" || ! "$3" =~ ^[a-z][a-z0-9-]*$ ]]; then
+  echo "Usage: bash $0 PROJECT_ID ZONE VM_NAME" >&2
+  exit 2
+fi
+
+project_id="$1"
+zone="$2"
+vm_name="$3"
 
 command -v gcloud >/dev/null 2>&1 || {
-  echo "gcloud is required to run the one-shot database migration." >&2
+  echo "gcloud is required to run the database migration." >&2
   exit 1
 }
 
-for ((attempt = 1; attempt <= MAX_ATTEMPTS; attempt++)); do
-  instances="$(
-    gcloud compute instance-groups managed list-instances "$MIG_NAME" \
-      --project "$PROJECT_ID" \
-      --region "$REGION" \
-      --filter='instanceStatus=RUNNING' \
-      --format='value(instance)'
-  )"
-
-  while IFS= read -r instance_url; do
-    [[ "$instance_url" =~ (^|/)zones/([a-z0-9-]+)/instances/([a-z0-9-]+)$ ]] || continue
-    instance_zone="${BASH_REMATCH[2]}"
-    instance_name="${BASH_REMATCH[3]}"
-
-    if gcloud compute ssh "$instance_name" \
-      --project "$PROJECT_ID" \
-      --zone "$instance_zone" \
-      --tunnel-through-iap \
-      --quiet \
-      --command='sudo docker compose --project-directory /opt/aksaranetra -f /opt/aksaranetra/docker-compose.yml exec -T -e MIGRATION_APPROVED=1 backend-api /app/php-backend/docker/entrypoint.sh migrate'; then
-      echo "Database migration completed on ${instance_name}."
-      exit 0
-    fi
-  done <<< "$instances"
-
-  echo "Migration target is not ready yet (${attempt}/${MAX_ATTEMPTS}); retrying in 15 seconds..."
-  sleep 15
-done
-
-echo "Database migration did not succeed after ${MAX_ATTEMPTS} attempts. Check the MIG and SSH logs above." >&2
-exit 1
+echo "Running database migration on ${vm_name} (${zone}) in ${project_id}..."
+gcloud compute ssh "$vm_name" --project="$project_id" --zone="$zone" --tunnel-through-iap \
+  --command='sudo docker exec -e MIGRATION_APPROVED=1 aksaranetra-backend-api /app/php-backend/docker/entrypoint.sh migrate'
+echo "Database migration completed."

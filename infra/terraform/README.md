@@ -34,13 +34,32 @@ terraform plan
 terraform apply
 ```
 
-Terraform menunggu satu VM RMIG siap, lalu menjalankan migrasi Laravel satu kali melalui IAP. Mesin operator harus memiliki `gcloud`, sesi login aktif, dan izin SSH/IAP ke VM.
+`terraform apply` menyiapkan infrastruktur. Jalankan migrasi Laravel secara terpisah setelah container `aksaranetra-backend-api` aktif di salah satu VM.
 
 Untuk deployment lama yang masih memakai nama Cloud SQL `aksaranetra-pg16-ha`, biarkan `use_unique_cloud_sql_name = false`. Setelah `terraform destroy` pertama berhasil, ubah menjadi `true` sebelum `terraform apply` berikutnya. Setelah itu setiap siklus `destroy` lalu `apply` mendapat nama Cloud SQL baru tanpa menabrak masa karantina nama lama.
 
 > **Peringatan:** `terraform apply` akan membuat resource berbayar di GCP (Cloud SQL, VM MIG, Load Balancer). Pastikan anggaran dan region sudah sesuai sebelum menyetujui perubahan.
 
-### 4. Hapus Infrastruktur (Jika Tidak Dipakai)
+### 4. Migrasi Database
+
+Dari `infra/terraform`, isi `PROJECT_ID` dan `REGION` sesuai `terraform.tfvars`, lalu lihat daftar VM:
+
+```bash
+gcloud compute instance-groups managed list-instances "$(terraform output -raw mig_name)" \
+  --project=PROJECT_ID --region=REGION
+```
+
+Pilih satu VM `RUNNING` dari daftar. Ganti `ZONE` dan `VM_NAME` dengan nilai dari baris yang sama. Jalankan dari Cloud Shell dengan akun yang punya akses SSH lewat IAP:
+
+```bash
+bash scripts/run-migrations.sh PROJECT_ID ZONE VM_NAME
+```
+
+Jalankan sekali setelah membuat database baru. Jika migrasi yang sama sudah berhasil, Laravel akan menampilkan `Nothing to migrate`. Setelah sukses, cek `https://DOMAIN/api/health` dan jalankan satu audit uji.
+
+Jika kamu melanjutkan `apply` lama yang macet saat migrasi, hentikan proses lama dan buat plan baru dengan state yang sama. Plan bisa menampilkan penghapusan `terraform_data.database_migrations`. Entri itu penanda di state Terraform dan penghapusannya tidak menghapus Cloud SQL. Periksa perubahan lain sebelum `apply`.
+
+### 5. Hapus Infrastruktur (Jika Tidak Dipakai)
 
 ```bash
 terraform destroy
