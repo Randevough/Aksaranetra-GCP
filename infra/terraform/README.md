@@ -46,7 +46,7 @@ Untuk deployment lama yang masih memakai nama Cloud SQL `aksaranetra-pg16-ha`, b
 terraform destroy
 ```
 
-`destroy` hanya menghapus resource yang masih tercatat di state Terraform. Resource manual, resource yang sudah dilepas dari state, snapshot/backup yang memiliki kebijakan retensi sendiri, dan resource dengan deletion protection tidak dijamin ikut terhapus. Selalu periksa rencana destroy sebelum menyetujuinya.
+`destroy` hanya menghapus resource yang masih tercatat di state Terraform. Pada repo ini, bucket GCS beserta objeknya ikut dihapus. Terraform juga melepas peering Private Service Access setelah Cloud SQL dihapus agar VPC bisa ikut terhapus pada provider Google v5. Resource manual, DNS Cloudflare, image di Artifact Registry, resource yang sudah dilepas dari state, backup yang disimpan layanan, dan resource dengan deletion protection tidak dijamin ikut terhapus. Selalu periksa rencana destroy sebelum menyetujuinya.
 
 ## Output Utama
 
