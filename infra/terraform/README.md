@@ -34,6 +34,10 @@ terraform plan
 terraform apply
 ```
 
+Terraform menunggu satu VM RMIG siap, lalu menjalankan migrasi Laravel satu kali melalui IAP. Mesin operator harus memiliki `gcloud`, sesi login aktif, dan izin SSH/IAP ke VM.
+
+Untuk deployment lama yang masih memakai nama Cloud SQL `aksaranetra-pg16-ha`, biarkan `use_unique_cloud_sql_name = false`. Setelah `terraform destroy` pertama berhasil, ubah menjadi `true` sebelum `terraform apply` berikutnya. Setelah itu setiap siklus `destroy` lalu `apply` mendapat nama Cloud SQL baru tanpa menabrak masa karantina nama lama.
+
 > **Peringatan:** `terraform apply` akan membuat resource berbayar di GCP (Cloud SQL, VM MIG, Load Balancer). Pastikan anggaran dan region sudah sesuai sebelum menyetujui perubahan.
 
 ### 4. Hapus Infrastruktur (Jika Tidak Dipakai)
@@ -41,6 +45,8 @@ terraform apply
 ```bash
 terraform destroy
 ```
+
+`destroy` hanya menghapus resource yang masih tercatat di state Terraform. Resource manual, resource yang sudah dilepas dari state, snapshot/backup yang memiliki kebijakan retensi sendiri, dan resource dengan deletion protection tidak dijamin ikut terhapus. Selalu periksa rencana destroy sebelum menyetujuinya.
 
 ## Output Utama
 
