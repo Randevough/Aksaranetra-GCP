@@ -24,15 +24,9 @@ import {
   Limitation4,
 } from "@/components/LimitationVisualizations";
 
-
 const TAHAP_VISUALS = [Stage1, Stage2, Stage3, Stage4, Stage5];
 const FEATURE_VISUALS = [Feature1, Feature2, Feature3, Feature4];
-const LIMITATION_VISUALS = [
-  Limitation1,
-  Limitation2,
-  Limitation3,
-  Limitation4,
-];
+const LIMITATION_VISUALS = [Limitation1, Limitation2, Limitation3, Limitation4];
 
 const LANGKAH = [
   {
@@ -314,22 +308,36 @@ export default function Home() {
           <span className={`mono-pill ${styles.heroPill}`}>
             <span className={styles.pillDot} aria-hidden="true" />
             Alat bantu baca halaman publik
-            <span className={styles.pillArrow} aria-hidden="true">›</span>
+            <span className={styles.pillArrow} aria-hidden="true">
+              ›
+            </span>
           </span>
           <h1 className={styles.h1}>
             Periksa hambatannya, lalu baca versi yang{" "}
             <span className={styles.h1Accent}>lebih mudah.</span>
           </h1>
           <p className={styles.description}>
-            AksaraNetruy memeriksa halaman publik, memperbaiki bagian yang bisa
-            diperbaiki, lalu menyajikan isinya dalam tampilan yang lebih
-            mudah dibaca dan dijelajahi.
+            AksaraNetra memeriksa halaman publik, memperbaiki bagian yang bisa
+            diperbaiki, lalu menyajikan isinya dalam tampilan yang lebih mudah
+            dibaca dan dijelajahi.
           </p>
           <div className={styles.heroCtaRow}>
             <Link href="/periksa" className="btn btn-primary">
               Mulai pemeriksaan
-              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                <path d="M3 8h10M9 4l4 4-4 4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 16 16"
+                fill="none"
+                aria-hidden="true"
+              >
+                <path
+                  d="M3 8h10M9 4l4 4-4 4"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
               </svg>
             </Link>
             <a href="#cara-kerja" className="btn btn-secondary">
@@ -353,14 +361,16 @@ export default function Home() {
             <span className={`mono-pill ${styles.sectionPill}`}>
               <span className={styles.pillDot} aria-hidden="true" />
               Cara kerja
-              <span className={styles.pillArrow} aria-hidden="true">›</span>
+              <span className={styles.pillArrow} aria-hidden="true">
+                ›
+              </span>
             </span>
             <h2 id="cara-kerja-title">
               Lima tahap, dari alamat halaman sampai bacaan yang lebih mudah
             </h2>
             <p>
-              Tidak ada tahap yang disembunyikan. Setiap keputusan yang
-              diambil alat ini bisa dilihat satu per satu di halaman hasil.
+              Tidak ada tahap yang disembunyikan. Setiap keputusan yang diambil
+              alat ini bisa dilihat satu per satu di halaman hasil.
             </p>
           </div>
 
@@ -429,15 +439,17 @@ export default function Home() {
             <span className={`mono-pill ${styles.sectionPill}`}>
               <span className={styles.pillDot} aria-hidden="true" />
               Tentang AksaraNetra
-              <span className={styles.pillArrow} aria-hidden="true">›</span>
+              <span className={styles.pillArrow} aria-hidden="true">
+                ›
+              </span>
             </span>
             <h2 id="tentang-title">
               Isi halaman penting seharusnya bisa dibaca semua orang
             </h2>
             <p>
               Ketika sebuah halaman dibuat tanpa memikirkan pembaca dengan
-              hambatan penglihatan, isinya bisa terasa hilang meski
-              sebenarnya ada.
+              hambatan penglihatan, isinya bisa terasa hilang meski sebenarnya
+              ada.
             </p>
           </div>
 

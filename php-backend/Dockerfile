@@ -9,48 +9,60 @@
 # Menjalankan dengan docker compose:
 #   docker compose -f php-backend/docker-compose.yml up --build
 
+FROM php:8.3-fpm-bookworm AS php-builder
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    git \
+    libpq-dev \
+    unzip \
+    && docker-php-ext-install pcntl opcache pdo_pgsql \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=composer:2 /usr/bin/composer /usr/local/bin/composer
+
+WORKDIR /app/php-backend
+COPY php-backend/composer.json php-backend/composer.lock ./
+RUN composer install --no-dev --no-interaction --no-scripts --optimize-autoloader
+
+COPY php-backend/app ./app
+COPY php-backend/bootstrap ./bootstrap
+COPY php-backend/config ./config
+COPY php-backend/database ./database
+COPY php-backend/routes ./routes
+RUN composer dump-autoload --optimize --no-dev
+
+
 FROM php:8.3-fpm-bookworm
 
-# 1. Install system tools, libraries, nginx, supervisor
+# 1. Install runtime system tools, libraries, nginx, supervisor, and Node.js 22
+# (pdo_sqlite, mbstring, openssl, json, curl are already built-in on php:8.3-fpm-bookworm)
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     curl \
-    git \
-    libpq-dev \
+    libpq5 \
     nginx \
     supervisor \
-    unzip \
-    && rm -rf /var/lib/apt/lists/*
-
-# 2. Install PHP extensions
-# (pdo_sqlite, mbstring, openssl, json, curl are already built-in on php:8.3-fpm-bookworm)
-# PostgreSQL shared state; retain SQLite support for legacy deployments.
-RUN docker-php-ext-install pcntl opcache pdo_pgsql
-
-# 3. Install Composer
-COPY --from=composer:2 /usr/bin/composer /usr/local/bin/composer
-
-# 4. Install Node.js 22 (for engine execution via bridge)
-RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
+    && curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
     && apt-get install -y --no-install-recommends nodejs \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* /tmp/*
+
+# 2. Copy compiled PHP extensions (pcntl, opcache, pdo_pgsql) from builder
+COPY --from=php-builder /usr/local/lib/php/extensions/ /usr/local/lib/php/extensions/
+COPY --from=php-builder /usr/local/etc/php/conf.d/ /usr/local/etc/php/conf.d/
 
 WORKDIR /app
 
-# 5. Install engine dependencies (Playwright + axe-core)
+# 3. Install engine dependencies + Playwright Chromium headless shell + clean apt/npm caches
 COPY engine/package.json engine/package-lock.json ./engine/
-RUN cd engine && npm ci --omit=dev
-
-# 6. Install Playwright Chromium + system dependencies
-# (same approach and env vars as backend/Dockerfile)
 ENV PLAYWRIGHT_BROWSERS_PATH=/app/.playwright
-RUN cd engine && npx playwright install --with-deps chromium
+RUN cd engine \
+    && npm ci --omit=dev \
+    && npx playwright install --with-deps --only-shell chromium \
+    && npm cache clean --force \
+    && rm -rf /var/lib/apt/lists/* /tmp/* /root/.npm
 
-# 7. Install PHP dependencies via Composer (no-dev, optimized)
-COPY php-backend/composer.json php-backend/composer.lock ./php-backend/
-RUN cd php-backend && composer install --no-dev --no-interaction --no-scripts --optimize-autoloader
-
-# 8. Copy source files (only what is needed: engine/src and php-backend)
+# 4. Copy optimized PHP vendor + source files (only what is needed)
+COPY --from=php-builder /app/php-backend/vendor ./php-backend/vendor
 COPY engine/src ./engine/src
 COPY php-backend/app ./php-backend/app
 COPY php-backend/bootstrap ./php-backend/bootstrap
@@ -62,13 +74,10 @@ COPY php-backend/public ./php-backend/public
 COPY php-backend/routes ./php-backend/routes
 COPY php-backend/artisan ./php-backend/artisan
 
-# 9. Dump optimized autoloader for production
-RUN cd php-backend && composer dump-autoload --optimize --no-dev
-
-# 10. Create non-root user (matching UID 1000 standard)
+# 5. Create non-root user (matching UID 1000 standard)
 RUN groupadd -g 1000 aksara && useradd -u 1000 -g aksara -m -s /bin/bash aksara
 
-# 11. Prepare /data volume, PHP prod INI, and app directories with proper non-root permissions
+# 6. Prepare /data volume, PHP prod INI, and app directories with proper non-root permissions
 ENV BACKEND_DATA_DIR=/data
 RUN printf "memory_limit=128M\nopcache.enable=1\nopcache.memory_consumption=64\nopcache.validate_timestamps=0\n" \
     > /usr/local/etc/php/conf.d/aksaranetra.ini \
@@ -81,7 +90,7 @@ RUN printf "memory_limit=128M\nopcache.enable=1\nopcache.memory_consumption=64\n
     && chown -R aksara:aksara /data /app \
     && chmod +x /app/php-backend/docker/entrypoint.sh
 
-# 12. Production environment variables
+# 7. Production environment variables
 ENV NODE_ENV=production
 ENV APP_ENV=production
 ENV APP_DEBUG=false
