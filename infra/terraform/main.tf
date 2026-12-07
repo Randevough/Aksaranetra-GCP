@@ -80,23 +80,3 @@ resource "terraform_data" "psa_teardown" {
 
   depends_on = [module.vpc]
 }
-
-locals {
-  migration_directory = "${path.root}/../../php-backend/database/migrations"
-  migration_files     = sort(fileset(local.migration_directory, "*.php"))
-  migration_hash      = sha256(join("", [for file in local.migration_files : filesha256("${local.migration_directory}/${file}")]))
-}
-
-resource "terraform_data" "database_migrations" {
-  triggers_replace = [
-    module.cloud_sql.instance_name,
-    local.migration_hash,
-    var.image_tag,
-  ]
-
-  provisioner "local-exec" {
-    command = "bash ${path.module}/scripts/run-migrations.sh '${var.project_id}' '${var.region}' '${module.mig.mig_name}'"
-  }
-
-  depends_on = [module.cloud_sql, module.mig]
-}
