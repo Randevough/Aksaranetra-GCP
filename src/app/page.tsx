@@ -317,9 +317,9 @@ export default function Home() {
             <span className={styles.h1Accent}>lebih murah.</span>
           </h1>
           <p className={styles.description}>
-            AksaraNetra memeriksa halaman publik, memperbaiki bagian yang bisa
-            diperbaiki, lalu menyajikan isinya dalam tampilan yang lebih mudah
-            dibaca dan dijelajahi.
+            AksaraNetruy memeriksa halaman publik, memperbaiki bagian yang bisa
+            diperbaiki, lalu menyajikan isinya dalam tampilan yang lebih
+            mudah dibaca dan dijelajahi.
           </p>
           <div className={styles.heroCtaRow}>
             <Link href="/periksa" className="btn btn-primary">
