@@ -317,7 +317,7 @@ export default function Home() {
             <span className={styles.h1Accent}>lebih mudah.</span>
           </h1>
           <p className={styles.description}>
-            AksaraNetruy memeriksa halaman publik, memperbaiki bagian yang bisa
+            AksaraNetra memeriksa halaman publik, memperbaiki bagian yang bisa
             diperbaiki, lalu menyajikan isinya dalam tampilan yang lebih mudah
             dibaca dan dijelajahi.
           </p>
