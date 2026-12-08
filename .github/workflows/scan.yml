@@ -156,7 +156,7 @@ jobs:
           key: ${{ runner.os }}-playwright-${{ hashFiles('engine/package-lock.json') }}
       - name: Install Chromium
         if: ${{ !cancelled() }}
-        timeout-minutes: 5
+        timeout-minutes: 15
         working-directory: engine
         run: npx playwright install --with-deps chromium
       - name: Engine tests
