@@ -39,3 +39,9 @@ variable "db_deletion_protection" {
   type        = bool
   default     = false
 }
+
+variable "use_unique_name" {
+  description = "Append a random suffix to the Cloud SQL instance name."
+  type        = bool
+  default     = false
+}

@@ -14,33 +14,82 @@ Konfigurasi Terraform untuk menyiapkan infrastruktur AksaraNetra di Google Cloud
 
 ### 1. Siapkan Variabel
 
-Salin file contoh variabel dan isi sesuai project GCP kamu:
+Mulai dari root repo di Cloud Shell. Semua perintah Terraform di bawah dijalankan dari `infra/terraform`. Kalau `terraform.tfvars` sudah ada, pakai file itu dan pertahankan state deployment yang sama.
 
 ```bash
 cd infra/terraform
-cp terraform.tfvars.example terraform.tfvars
+test -f terraform.tfvars || cp terraform.tfvars.example terraform.tfvars
 ```
+
+Isi `terraform.tfvars` sesuai project GCP dan image aplikasi yang mau dipakai.
 
 ### 2. Inisialisasi & Plan
 
 ```bash
 terraform init
-terraform plan
+terraform validate
+terraform plan -out=tfplan
 ```
+
+Periksa ringkasan plan. Kalau ada penghapusan atau penggantian VM atau Cloud SQL di luar rencana, berhenti sebelum `apply`.
 
 ### 3. Apply
 
 ```bash
-terraform apply
+terraform apply tfplan
 ```
+
+`terraform apply` menyiapkan infrastruktur. Jalankan migrasi Laravel secara terpisah setelah container `aksaranetra-backend-api` aktif di salah satu VM.
+
+Untuk deployment lama yang masih memakai nama Cloud SQL `aksaranetra-pg16-ha`, biarkan `use_unique_cloud_sql_name = false`. Setelah `terraform destroy` pertama berhasil, ubah menjadi `true` sebelum `terraform apply` berikutnya. Setelah itu setiap siklus `destroy` lalu `apply` mendapat nama Cloud SQL baru tanpa menabrak masa karantina nama lama.
 
 > **Peringatan:** `terraform apply` akan membuat resource berbayar di GCP (Cloud SQL, VM MIG, Load Balancer). Pastikan anggaran dan region sudah sesuai sebelum menyetujui perubahan.
 
-### 4. Hapus Infrastruktur (Jika Tidak Dipakai)
+### 4. Migrasi Database
+
+Setelah `apply` sukses, isi `PROJECT_ID` dan `REGION` sesuai `terraform.tfvars`. Lihat daftar VM dari Cloud Shell.
+
+```bash
+gcloud compute instance-groups managed list-instances "$(terraform output -raw mig_name)" \
+  --project=PROJECT_ID --region=REGION
+```
+
+Pilih satu VM `RUNNING` dari daftar. Isi `ZONE` dan `VM_NAME` dari baris yang sama. Sebelum migrasi, cek apakah container API sudah aktif. Kedua perintah ini butuh akun yang punya akses SSH lewat IAP.
+
+```bash
+gcloud compute ssh VM_NAME --project=PROJECT_ID --zone=ZONE --tunnel-through-iap \
+  --command='sudo docker inspect -f "{{.State.Status}}" aksaranetra-backend-api'
+```
+
+Kalau hasilnya `running`, jalankan skrip dari `infra/terraform`.
+
+```bash
+bash scripts/run-migrations.sh PROJECT_ID ZONE VM_NAME
+```
+
+Jalankan di satu VM saja setelah membuat database baru. Kalau migrasi manual sudah sukses, kamu bisa lanjut ke pengecekan layanan. Jika skrip dijalankan lagi dan semua migrasi sudah terpasang, Laravel akan menampilkan `Nothing to migrate`. Kalau skrip gagal, lihat pesan error SSH, Docker, atau Laravel yang keluar.
+
+### 5. Cek layanan
+
+Kalau IP load balancer berubah setelah membuat ulang infra, ambil IP barunya dengan `terraform output -raw load_balancer_ip` dan perbarui A record di Cloudflare. Setelah domain bisa diakses lewat HTTPS, ganti `DOMAIN` dengan domain deployment dan cek API.
+
+```bash
+curl -fsS https://DOMAIN/api/health
+```
+
+Lalu jalankan satu audit dari web dan tunggu sampai hasilnya muncul.
+
+### Pemulihan dari apply lama yang macet
+
+Jika proses lama masih loop di `terraform_data.database_migrations`, tekan Ctrl+C sekali dan tunggu proses berhenti. Pakai konfigurasi terbaru dan buat `terraform plan -out=tfplan` dengan state yang sama. Plan bisa menampilkan penghapusan penanda `terraform_data.database_migrations` dari state. Cloud SQL punya entri terpisah. Periksa perubahan lain sebelum menjalankan `terraform apply tfplan`.
+
+### Hapus infrastruktur (jika tidak dipakai)
 
 ```bash
 terraform destroy
 ```
+
+`destroy` hanya menghapus resource yang masih tercatat di state Terraform. Pada repo ini, bucket GCS beserta objeknya ikut dihapus. Terraform juga melepas peering Private Service Access setelah Cloud SQL dihapus agar VPC bisa ikut terhapus pada provider Google v5. Resource manual, DNS Cloudflare, image di Artifact Registry, resource yang sudah dilepas dari state, backup yang disimpan layanan, dan resource dengan deletion protection tidak dijamin ikut terhapus. Selalu periksa rencana destroy sebelum menyetujuinya.
 
 ## Output Utama
 

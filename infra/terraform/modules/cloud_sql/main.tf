@@ -1,6 +1,11 @@
+resource "random_id" "instance_suffix" {
+  count       = var.use_unique_name ? 1 : 0
+  byte_length = 2
+}
+
 resource "google_sql_database_instance" "postgres" {
   project             = var.project_id
-  name                = "aksaranetra-pg16-ha"
+  name                = var.use_unique_name ? "aksaranetra-pg16-ha-${random_id.instance_suffix[0].hex}" : "aksaranetra-pg16-ha"
   database_version    = "POSTGRES_16"
   region              = var.region
   deletion_protection = var.db_deletion_protection
@@ -58,6 +63,8 @@ resource "google_sql_database" "aksaranetra" {
   instance  = google_sql_database_instance.postgres.name
   charset   = "UTF8"
   collation = "en_US.UTF8"
+
+  deletion_policy = "ABANDON"
 }
 
 resource "google_sql_user" "app_user" {
@@ -65,4 +72,6 @@ resource "google_sql_user" "app_user" {
   name     = "aksaranetra_user"
   instance = google_sql_database_instance.postgres.name
   password = var.db_password
+
+  deletion_policy = "ABANDON"
 }
