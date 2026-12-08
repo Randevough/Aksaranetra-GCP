@@ -314,7 +314,7 @@ export default function Home() {
           </span>
           <h1 className={styles.h1}>
             Periksa hambatannya, lalu baca versi yang{" "}
-            <span className={styles.h1Accent}>lebih mudah.</span>
+            <span className={styles.h1Accent}>lebih murah.</span>
           </h1>
           <p className={styles.description}>
             AksaraNetra memeriksa halaman publik, memperbaiki bagian yang bisa
