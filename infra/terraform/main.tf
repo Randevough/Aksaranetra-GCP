@@ -17,8 +17,9 @@ module "cloud_sql" {
   psa_connection_id      = module.vpc.psa_connection_id
   db_password            = var.db_password
   db_deletion_protection = var.db_deletion_protection
+  use_unique_name        = var.use_unique_cloud_sql_name
 
-  depends_on = [module.vpc]
+  depends_on = [terraform_data.psa_teardown]
 }
 
 module "mig" {
@@ -64,4 +65,18 @@ module "gcs" {
   force_destroy                 = true
 
   depends_on = [module.mig]
+}
+
+resource "terraform_data" "psa_teardown" {
+  input = {
+    project_id   = var.project_id
+    network_name = module.vpc.vpc_name
+  }
+
+  provisioner "local-exec" {
+    when    = destroy
+    command = "bash ${path.module}/scripts/remove-psa-peering.sh '${self.input.project_id}' '${self.input.network_name}'"
+  }
+
+  depends_on = [module.vpc]
 }

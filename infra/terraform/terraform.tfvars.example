@@ -7,6 +7,7 @@ db_password            = "CHANGE_ME_STRONG_POSTGRES_PASSWORD_32CHARS"
 db_sslmode             = "require"
 backend_secret         = "CHANGE_ME_STRONG_BACKEND_SECRET_32_PLUS_CHARS"
 db_deletion_protection = false
+use_unique_cloud_sql_name = false # Existing deployment: keep false. Set true only after its first destroy.
 min_replicas           = 2
 max_replicas           = 3
 machine_type           = "e2-medium"

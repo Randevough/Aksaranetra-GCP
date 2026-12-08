@@ -67,6 +67,12 @@ variable "db_deletion_protection" {
   default     = false
 }
 
+variable "use_unique_cloud_sql_name" {
+  description = "Append a state-managed random suffix to Cloud SQL names for repeatable destroy/apply cycles. Keep false for an existing legacy deployment; enable after its first destroy."
+  type        = bool
+  default     = false
+}
+
 variable "min_replicas" {
   description = "Minimum VM replica count for the Regional MIG autoscaler."
   type        = number
