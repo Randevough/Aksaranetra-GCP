@@ -1,0 +1,119 @@
+name: aksaranetra-staging
+
+x-backend: &backend
+  image: aksaranetra-staging/backend:${STAGING_IMAGE_TAG:?Set STAGING_IMAGE_TAG to the source commit}
+  environment:
+    APP_ENV: production
+    APP_DEBUG: "false"
+    APP_URL: ${STAGING_ORIGIN:?Set STAGING_ORIGIN}
+    FRONTEND_ORIGINS: ${STAGING_ORIGIN:?Set STAGING_ORIGIN}
+    BACKEND_SECRET: ${STAGING_BACKEND_SECRET:?Set STAGING_BACKEND_SECRET}
+    RUN_MIGRATIONS: "0"
+    HA_MODE: "0"
+    DB_CONNECTION: pgsql
+    DB_HOST: postgres
+    DB_DATABASE: aksaranetra_staging
+    DB_USERNAME: aksaranetra_staging
+    DB_PASSWORD: ${STAGING_DB_PASSWORD:?Set STAGING_DB_PASSWORD}
+    DB_SSLMODE: disable
+    ARTIFACT_STORE: local
+    BACKEND_DATA_DIR: /data
+    CHROMIUM_LOW_RESOURCE_MODE: "1"
+  volumes:
+    - artifacts:/data
+  depends_on:
+    postgres:
+      condition: service_healthy
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: aksaranetra_staging
+      POSTGRES_USER: aksaranetra_staging
+      POSTGRES_PASSWORD: ${STAGING_DB_PASSWORD:?Set STAGING_DB_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U aksaranetra_staging -d aksaranetra_staging"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped
+
+  api:
+    <<: *backend
+    build:
+      context: ../..
+      dockerfile: php-backend/Dockerfile
+    command: ["api"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8787/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    restart: unless-stopped
+
+  migrate:
+    <<: *backend
+    pull_policy: never
+    profiles: ["maintenance"]
+    command:
+      - sh
+      - -ec
+      - |
+        mkdir -p /data/artifacts
+        export MIGRATION_APPROVED=1
+        exec /app/php-backend/docker/entrypoint.sh migrate
+
+  worker:
+    <<: *backend
+    pull_policy: never
+    depends_on:
+      api:
+        condition: service_healthy
+    command: ["worker"]
+    shm_size: 512mb
+    restart: unless-stopped
+
+  frontend:
+    image: aksaranetra-staging/frontend:${STAGING_IMAGE_TAG:?Set STAGING_IMAGE_TAG to the source commit}
+    build:
+      context: ../..
+      dockerfile: Dockerfile.frontend
+      args:
+        NEXT_PUBLIC_AUDIT_API_URL: /api
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      HOSTNAME: 0.0.0.0
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2-alpine
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      STAGING_ORIGIN: ${STAGING_ORIGIN:?Set STAGING_ORIGIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on:
+      api:
+        condition: service_healthy
+      frontend:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  artifacts:
+  caddy_data:
