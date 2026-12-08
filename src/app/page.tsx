@@ -314,10 +314,10 @@ export default function Home() {
           </span>
           <h1 className={styles.h1}>
             Periksa hambatannya, lalu baca versi yang{" "}
-            <span className={styles.h1Accent}>lebih murah.</span>
+            <span className={styles.h1Accent}>lebih murah banget.</span>
           </h1>
           <p className={styles.description}>
-            AksaraNetruy memeriksa halaman publik, memperbaiki bagian yang bisa
+            AksaraNetra memeriksa halaman publik, memperbaiki bagian yang bisa
             diperbaiki, lalu menyajikan isinya dalam tampilan yang lebih
             mudah dibaca dan dijelajahi.
           </p>
