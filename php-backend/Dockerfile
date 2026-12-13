@@ -59,8 +59,7 @@ ENV PLAYWRIGHT_BROWSERS_PATH=/app/.playwright
 RUN --mount=type=cache,target=/root/.npm cd engine \
     && npm ci --omit=dev \
     && npx playwright install --with-deps --only-shell chromium \
-    && npm cache clean --force \
-    && rm -rf /var/lib/apt/lists/* /tmp/* /root/.npm
+    && rm -rf /var/lib/apt/lists/* /tmp/*
 
 # 4. Copy optimized PHP vendor + source files (only what is needed)
 COPY --from=php-builder /app/php-backend/vendor ./php-backend/vendor
