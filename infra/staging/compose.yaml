@@ -1,7 +1,7 @@
 name: aksaranetra-staging
 
 x-backend: &backend
-  image: aksaranetra-staging/backend:${STAGING_IMAGE_TAG:?Set STAGING_IMAGE_TAG to the source commit}
+  image: asia-southeast2-docker.pkg.dev/linear-ellipse-513814-b9/aksaranetra/backend:${STAGING_IMAGE_TAG:?Set STAGING_IMAGE_TAG to the source commit}
   environment:
     APP_ENV: production
     APP_DEBUG: "false"
@@ -43,9 +43,6 @@ services:
 
   api:
     <<: *backend
-    build:
-      context: ../..
-      dockerfile: php-backend/Dockerfile
     command: ["api"]
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8787/health"]
@@ -78,12 +75,7 @@ services:
     restart: unless-stopped
 
   frontend:
-    image: aksaranetra-staging/frontend:${STAGING_IMAGE_TAG:?Set STAGING_IMAGE_TAG to the source commit}
-    build:
-      context: ../..
-      dockerfile: Dockerfile.frontend
-      args:
-        NEXT_PUBLIC_AUDIT_API_URL: /api
+    image: asia-southeast2-docker.pkg.dev/linear-ellipse-513814-b9/aksaranetra/frontend:${STAGING_IMAGE_TAG:?Set STAGING_IMAGE_TAG to the source commit}
     environment:
       NODE_ENV: production
       PORT: "3000"

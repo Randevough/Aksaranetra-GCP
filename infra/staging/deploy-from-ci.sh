@@ -37,33 +37,17 @@ fi
 
 export STAGING_IMAGE_TAG="$sha"
 export STAGING_COMMIT="$sha"
-export DOCKER_BUILDKIT=1
 compose=(docker compose --project-name aksaranetra-staging --env-file "$env_file" -f "$release/infra/staging/compose.yaml")
 "${compose[@]}" config --quiet
 
-# Commit-tagged images accumulate on this small, dedicated staging VM. Keep
-# images used by running containers, then drop only unused images. Preserve
-# BuildKit cache unless free space is critically low so normal deploys stay fast.
+# Images are built and cached by GitHub Actions. The staging VM only keeps the
+# running image and one previous release; old VM build cache is no longer used.
+docker builder prune --all --force >/dev/null
 docker image prune --all --force >/dev/null
-available_kb=$(df -Pk "$state_dir" | awk 'NR == 2 {print $4}')
-if (( available_kb < 4194304 )); then
-  docker builder prune --all --force >/dev/null
-  available_kb=$(df -Pk "$state_dir" | awk 'NR == 2 {print $4}')
-fi
-(( available_kb >= 2097152 )) || {
-  printf 'Staging needs at least 2 GiB free before image builds; available: %s KiB\n' "$available_kb" >&2
-  exit 1
-}
-
-"${compose[@]}" build frontend
-available_kb=$(df -Pk "$state_dir" | awk 'NR == 2 {print $4}')
-if (( available_kb < 3145728 )); then
-  docker builder prune --all --force >/dev/null
-fi
-"${compose[@]}" build api
+"${compose[@]}" pull api frontend
 
 if [[ $(git ls-remote --exit-code "$repo_url" "$branch" | cut -f1) != "$sha" ]]; then
-  printf 'Development moved during build; leaving the current deployment running\n'
+  printf 'Development moved during image pull; leaving the current deployment running\n'
   exit 0
 fi
 

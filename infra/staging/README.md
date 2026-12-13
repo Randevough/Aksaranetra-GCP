@@ -34,27 +34,23 @@ staging() {
     -f infra/staging/compose.yaml "$@"
 }
 
-staging config --quiet &&
-staging build api frontend &&
-staging run --rm migrate &&
-staging up -d --wait --wait-timeout 120
+staging config --quiet
 ```
 
-Buka `https://staging.rafifernanda.site/` dan `/api/health` dari browser. Jika HTTPS belum siap, cek `staging logs --tail 60 caddy`, lalu cek DNS dan firewall VM. Setelah UI dan API siap, jalankan satu audit halaman demo sampai laporan muncul.
+Deploy aplikasi pertama dilakukan oleh workflow CD setelah akses pada bagian berikut siap. Buka `https://staging.rafifernanda.site/` dan `/api/health` setelah job hijau. Jika HTTPS belum siap, cek `staging logs --tail 60 caddy`, lalu cek DNS dan firewall VM. Setelah UI dan API siap, jalankan satu audit halaman demo sampai laporan muncul.
 
 ## CD otomatis dari GitHub Actions
 
-Workflow Quality checks memulai job Deploy staging setelah cek frontend, backend, dan engine lulus untuk push ke `development`. Job melewati PR dan branch lain. Build staging berlangsung di VM. GitHub Actions memakai kredensial GCP sementara dan SSH melalui IAP.
+Workflow Quality checks membangun image frontend dan backend secara paralel dengan tes, memakai cache GitHub Actions, lalu mengirim image bertag commit ke Artifact Registry. Setelah semua cek lulus untuk push `development`, VM hanya menarik image, migrasi, restart, dan health check. Job melewati PR dan branch lain. GitHub Actions memakai kredensial GCP sementara dan SSH melalui IAP.
 
 1. Di GCP, aktifkan OS Login pada **VM staging saja**. Pastikan operator masih punya akses sebelum mengubah metode login. Izinkan TCP 22 dari rentang IAP `35.235.240.0/20` hanya ke VM staging. Berikan service account deploy staging `roles/iap.tunnelResourceAccessor` untuk tunnel VM staging dan `roles/compute.osAdminLogin` untuk VM itu. Jika diperlukan oleh CLI, berikan akses baca `compute.projects.get` di level proyek. [IAP TCP forwarding](https://docs.cloud.google.com/iap/docs/using-tcp-forwarding) · [OS Login](https://docs.cloud.google.com/compute/docs/oslogin/set-up-oslogin)
-2. Buat provider Workload Identity Federation khusus staging dan hubungkan ke service account tadi. Batasi trust ke repository `Randevough/Aksaranetra-GCP`, `refs/heads/development`, event `push`, dan workflow `.github/workflows/scan.yml`. Gunakan identitas numerik repository/owner dari GitHub untuk kondisi trust jika tersedia. Berikan `roles/iam.workloadIdentityUser` ke principal staging yang sesuai. [GitHub Actions dan Workload Identity Federation](https://github.com/google-github-actions/auth#indirect-wif)
-3. Di SSH VM staging, pull `development` terbaru di checkout bersih. Kalau checkout lama masih punya file patch yang belum tercatat, gunakan checkout baru. Pasang script dan salin konfigurasi dari deploy sebelumnya ke lokasi privat. Ambil public key host langsung dari SSH VM untuk verifikasi koneksi.
+2. Buat provider Workload Identity Federation khusus staging dan hubungkan ke service account tadi. Batasi trust ke repository `Randevough/Aksaranetra-GCP`, `refs/heads/development`, event `push`, dan workflow `.github/workflows/scan.yml`. Gunakan identitas numerik repository/owner dari GitHub untuk kondisi trust jika tersedia. Berikan `roles/iam.workloadIdentityUser` ke principal staging yang sesuai dan `roles/artifactregistry.writer` pada repository Artifact Registry `aksaranetra`. [GitHub Actions dan Workload Identity Federation](https://github.com/google-github-actions/auth#indirect-wif)
+3. Di SSH VM staging, salin konfigurasi dari deploy sebelumnya ke lokasi privat. Ambil public key host langsung dari SSH VM untuk verifikasi koneksi. Skrip deploy dikirim dan diperbarui otomatis oleh workflow setiap kali.
 
 ```bash
 sudo install -d -m 700 /etc/aksaranetra-staging
 sudo test -e /etc/aksaranetra-staging/staging.env ||
   sudo install -m 600 "$HOME/.config/aksaranetra-staging/staging.env" /etc/aksaranetra-staging/staging.env
-sudo install -m 755 infra/staging/deploy-from-ci.sh /usr/local/sbin/aksaranetra-staging-deploy
 sudo awk '{print $1, $2}' /etc/ssh/ssh_host_ed25519_key.pub
 ```
 
@@ -64,6 +60,6 @@ Setiap push `development` yang lulus semua quality check langsung masuk antrean 
 
 ## Update dan rollback
 
-Saat update, simpan tag yang sedang berjalan. Build revisi baru, hentikan worker dan API, backup database staging jika ada migrasi, lalu migrasi dan mulai stack. Ulangi tes UI, API, dan satu audit. Untuk rollback, set `STAGING_IMAGE_TAG` ke tag sebelumnya dan jalankan `staging up -d --wait --no-build`. Pulihkan backup staging dulu jika skema database tidak kompatibel.
+Saat update, workflow menarik image revisi baru, menghentikan worker dan API, backup database staging jika ada migrasi, lalu migrasi dan mulai stack. Ulangi tes UI, API, dan satu audit. Untuk rollback, set `STAGING_IMAGE_TAG` ke tag sebelumnya yang masih lokal dan jalankan `staging up -d --wait --no-build`. Pulihkan backup staging dulu jika skema database tidak kompatibel.
 
 Setelah rekaman, `staging stop caddy` menutup akses web. VM juga bisa dimatikan dari GCP saat selesai dipakai. Disk tetap tersimpan dan tetap ditagih.
