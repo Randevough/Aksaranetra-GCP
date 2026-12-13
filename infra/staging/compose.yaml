@@ -103,6 +103,7 @@ services:
       - "443:443"
     environment:
       STAGING_ORIGIN: ${STAGING_ORIGIN:?Set STAGING_ORIGIN}
+      STAGING_COMMIT: ${STAGING_COMMIT:?Set STAGING_COMMIT}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data

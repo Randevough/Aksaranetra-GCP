@@ -28,7 +28,8 @@ Gunakan `STAGING_ORIGIN=https://staging.rafifernanda.site`. Isi `STAGING_DB_PASS
 
 ```bash
 staging() {
-  sudo env STAGING_IMAGE_TAG="${STAGING_IMAGE_TAG:-$(git rev-parse HEAD)}" docker compose \
+  commit="${STAGING_IMAGE_TAG:-$(git rev-parse HEAD)}"
+  sudo env STAGING_IMAGE_TAG="$commit" STAGING_COMMIT="$commit" docker compose \
     --env-file "$HOME/.config/aksaranetra-staging/staging.env" \
     -f infra/staging/compose.yaml "$@"
 }
@@ -57,9 +58,9 @@ sudo install -m 755 infra/staging/deploy-from-ci.sh /usr/local/sbin/aksaranetra-
 sudo awk '{print $1, $2}' /etc/ssh/ssh_host_ed25519_key.pub
 ```
 
-4. Di **GitHub → Settings → Secrets and variables → Actions → Variables**, isi `STAGING_WIF_PROVIDER`, `STAGING_DEPLOY_SERVICE_ACCOUNT`, `STAGING_SSH_HOST_KEY` (dua kolom dari perintah tadi), dan `STAGING_GCP_ZONE` sesuai VM. Aktifkan `STAGING_CD_ENABLED=true` paling akhir. Jalankan ulang workflow push `development` atau buat push baru. Pastikan job Deploy staging hijau dan coba satu audit dari UI.
+4. Di **GitHub → Settings → Secrets and variables → Actions → Variables**, isi `STAGING_WIF_PROVIDER`, `STAGING_DEPLOY_SERVICE_ACCOUNT`, `STAGING_SSH_HOST_KEY` (dua kolom dari perintah tadi), dan `STAGING_GCP_ZONE` sesuai VM. Buat push ke `development`. Pastikan job Deploy staging hijau, cek header `X-Aksaranetra-Commit` sama dengan commit push, lalu coba satu audit dari UI.
 
-Sebelum rollback manual, matikan `STAGING_CD_ENABLED` dan tunggu deploy yang sudah berjalan selesai. Cadangan database sebelum migrasi otomatis ada di `/var/lib/aksaranetra-staging/backups`.
+Setiap push `development` yang lulus semua quality check langsung masuk antrean deploy. Deploy lama tidak menimpa commit baru jika branch bergerak saat build. Cadangan database sebelum migrasi otomatis ada di `/var/lib/aksaranetra-staging/backups`.
 
 ## Update dan rollback
 

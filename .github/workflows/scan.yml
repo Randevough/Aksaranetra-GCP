@@ -170,10 +170,12 @@ jobs:
     needs: [frontend, backend, engine]
     if: >-
       github.repository == 'Randevough/Aksaranetra-GCP' &&
-      github.event_name == 'push' && github.ref == 'refs/heads/development' &&
-      vars.STAGING_CD_ENABLED == 'true'
+      github.event_name == 'push' && github.ref == 'refs/heads/development'
+    concurrency:
+      group: deploy-staging
+      cancel-in-progress: false
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 25
     permissions:
       contents: read
       id-token: write
@@ -189,6 +191,6 @@ jobs:
       - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3
       - name: Deploy the checked commit over IAP
         env:
-          STAGING_GCP_ZONE: ${{ vars.STAGING_GCP_ZONE }}
+          STAGING_GCP_ZONE: ${{ vars.STAGING_GCP_ZONE || 'asia-southeast2-a' }}
           STAGING_SSH_HOST_KEY: ${{ vars.STAGING_SSH_HOST_KEY }}
         run: bash infra/staging/ssh-deploy.sh

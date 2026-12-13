@@ -36,6 +36,8 @@ fi
 [[ $(git -C "$release" rev-parse HEAD) == "$sha" ]]
 
 export STAGING_IMAGE_TAG="$sha"
+export STAGING_COMMIT="$sha"
+export DOCKER_BUILDKIT=1
 compose=(docker compose --project-name aksaranetra-staging --env-file "$env_file" -f "$release/infra/staging/compose.yaml")
 "${compose[@]}" config --quiet
 "${compose[@]}" build api frontend
@@ -56,6 +58,9 @@ fi
 "${compose[@]}" up -d --wait --wait-timeout 120
 curl --fail --silent --show-error --max-time 10 --retry 6 --retry-delay 4 --retry-all-errors "$health_url" |
   python3 -c 'import json, sys; sys.exit(0 if json.load(sys.stdin).get("ok") is True else 1)'
+served_sha=$(curl --fail --silent --show-error --head --max-time 10 --retry 3 --retry-delay 2 --retry-all-errors \
+  https://staging.rafifernanda.site/ | tr -d '\r' | awk -F': ' 'tolower($1) == "x-aksaranetra-commit" {print $2}')
+[[ "$served_sha" == "$sha" ]]
 printf '%s\n' "$sha" > "$state_dir/deployed.tmp"
 mv "$state_dir/deployed.tmp" "$state_dir/deployed"
 printf 'Staging deployed and healthy at %s\n' "$sha"

@@ -22,4 +22,5 @@ ssh -F /dev/null -T -i "$directory/key" \
   -o "UserKnownHostsFile=$directory/known_hosts" -o GlobalKnownHostsFile=/dev/null \
   -o ServerAliveInterval=30 -o ServerAliveCountMax=4 \
   -o "ProxyCommand=gcloud compute start-iap-tunnel $vm %p --listen-on-stdin --project=$project --zone=$zone --quiet" \
-  "$login@$vm" "sudo -n /usr/local/sbin/aksaranetra-staging-deploy $GITHUB_SHA"
+  "$login@$vm" "set -e; tmp=\$(mktemp); trap 'rm -f -- \"\$tmp\"' EXIT; cat > \"\$tmp\"; chmod 755 \"\$tmp\"; sudo -n install -m 755 \"\$tmp\" /usr/local/sbin/aksaranetra-staging-deploy; sudo -n /usr/local/sbin/aksaranetra-staging-deploy $GITHUB_SHA" \
+  < infra/staging/deploy-from-ci.sh

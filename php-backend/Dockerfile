@@ -22,7 +22,8 @@ COPY --from=composer:2 /usr/bin/composer /usr/local/bin/composer
 
 WORKDIR /app/php-backend
 COPY php-backend/composer.json php-backend/composer.lock ./
-RUN composer install --no-dev --no-interaction --no-scripts --optimize-autoloader
+RUN --mount=type=cache,target=/tmp/composer-cache \
+    COMPOSER_CACHE_DIR=/tmp/composer-cache composer install --no-dev --no-interaction --no-scripts --optimize-autoloader
 
 COPY php-backend/app ./app
 COPY php-backend/bootstrap ./bootstrap
@@ -55,7 +56,7 @@ WORKDIR /app
 # 3. Install engine dependencies + Playwright Chromium headless shell + clean apt/npm caches
 COPY engine/package.json engine/package-lock.json ./engine/
 ENV PLAYWRIGHT_BROWSERS_PATH=/app/.playwright
-RUN cd engine \
+RUN --mount=type=cache,target=/root/.npm cd engine \
     && npm ci --omit=dev \
     && npx playwright install --with-deps --only-shell chromium \
     && npm cache clean --force \
