@@ -40,6 +40,21 @@ export STAGING_COMMIT="$sha"
 export DOCKER_BUILDKIT=1
 compose=(docker compose --project-name aksaranetra-staging --env-file "$env_file" -f "$release/infra/staging/compose.yaml")
 "${compose[@]}" config --quiet
+
+# Commit-tagged images accumulate on this small, dedicated staging VM. Keep
+# images used by running containers, then drop only unused images. Preserve
+# BuildKit cache unless free space is critically low so normal deploys stay fast.
+docker image prune --all --force >/dev/null
+available_kb=$(df -Pk "$state_dir" | awk 'NR == 2 {print $4}')
+if (( available_kb < 4194304 )); then
+  docker builder prune --all --force >/dev/null
+  available_kb=$(df -Pk "$state_dir" | awk 'NR == 2 {print $4}')
+fi
+(( available_kb >= 2097152 )) || {
+  printf 'Staging needs at least 2 GiB free before image builds; available: %s KiB\n' "$available_kb" >&2
+  exit 1
+}
+
 "${compose[@]}" build api frontend
 
 if [[ $(git ls-remote --exit-code "$repo_url" "$branch" | cut -f1) != "$sha" ]]; then
