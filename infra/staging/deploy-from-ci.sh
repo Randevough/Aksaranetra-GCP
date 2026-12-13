@@ -55,7 +55,12 @@ fi
   exit 1
 }
 
-"${compose[@]}" build api frontend
+"${compose[@]}" build frontend
+available_kb=$(df -Pk "$state_dir" | awk 'NR == 2 {print $4}')
+if (( available_kb < 3145728 )); then
+  docker builder prune --all --force >/dev/null
+fi
+"${compose[@]}" build api
 
 if [[ $(git ls-remote --exit-code "$repo_url" "$branch" | cut -f1) != "$sha" ]]; then
   printf 'Development moved during build; leaving the current deployment running\n'
