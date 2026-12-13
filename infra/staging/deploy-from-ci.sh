@@ -40,24 +40,28 @@ export STAGING_COMMIT="$sha"
 compose=(docker compose --project-name aksaranetra-staging --env-file "$env_file" -f "$release/infra/staging/compose.yaml")
 "${compose[@]}" config --quiet
 
-# Images are built and cached by GitHub Actions. The staging VM only keeps the
-# running image and one previous release; old VM build cache is no longer used.
+"${compose[@]}" up -d --wait --wait-timeout 90 postgres
+backup="$state_dir/backups/$sha.dump"
+if [[ ! -s "$backup" ]]; then
+  "${compose[@]}" exec -T postgres pg_dump -U aksaranetra_staging -Fc aksaranetra_staging > "$backup.tmp"
+  mv "$backup.tmp" "$backup"
+fi
+
+# This small VM cannot hold two backend images at once. Switch the small
+# frontend first, then remove the old API/worker before pulling the new backend.
+"${compose[@]}" pull frontend
+"${compose[@]}" up -d --no-deps --wait --wait-timeout 90 frontend
+"${compose[@]}" stop worker api
+"${compose[@]}" rm --force worker api
 docker builder prune --all --force >/dev/null
 docker image prune --all --force >/dev/null
-"${compose[@]}" pull api frontend
+"${compose[@]}" pull api
 
 if [[ $(git ls-remote --exit-code "$repo_url" "$branch" | cut -f1) != "$sha" ]]; then
   printf 'Development moved during image pull; leaving the current deployment running\n'
   exit 0
 fi
 
-"${compose[@]}" up -d --wait --wait-timeout 90 postgres
-"${compose[@]}" stop worker api
-backup="$state_dir/backups/$sha.dump"
-if [[ ! -s "$backup" ]]; then
-  "${compose[@]}" exec -T postgres pg_dump -U aksaranetra_staging -Fc aksaranetra_staging > "$backup.tmp"
-  mv "$backup.tmp" "$backup"
-fi
 "${compose[@]}" run --rm migrate
 "${compose[@]}" up -d --wait --wait-timeout 120
 curl --fail --silent --show-error --max-time 10 --retry 6 --retry-delay 4 --retry-all-errors "$health_url" |
