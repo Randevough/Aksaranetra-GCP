@@ -1,0 +1,11 @@
+{$STAGING_ORIGIN} {
+	header X-Aksaranetra-Commit {$STAGING_COMMIT}
+
+	handle_path /api/* {
+		reverse_proxy api:8787
+	}
+
+	handle {
+		reverse_proxy frontend:3000
+	}
+}
