@@ -49,6 +49,24 @@ export const DEFAULT_TIMEOUTS = Object.freeze({
   settleTimeoutMs: 15_000,
 });
 
+const TIMEOUT_SENTINEL = Symbol("timeout");
+
+async function withTimeout(promise, timeoutMs, fallback = undefined, onTimeout = fallback) {
+  const safeMs = Math.max(1, Number(timeoutMs) || 1);
+  let timer;
+  const guarded = Promise.resolve(promise).catch(() => fallback);
+  const timeoutPromise = new Promise((resolve) => {
+    timer = setTimeout(() => resolve(onTimeout), safeMs);
+  });
+  try {
+    return await Promise.race([guarded, timeoutPromise]);
+  } finally {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
+  }
+}
+
 /**
  * Menjalankan sebuah tugas dengan browser yang dijamin ditutup kembali.
  *
@@ -254,7 +272,7 @@ export async function settlePage(page, options = {}) {
   const waitMs = async (ms) => {
     if (ms <= 0) return;
     if (typeof page?.waitForTimeout === "function") {
-      await page.waitForTimeout(ms).catch(() => {});
+      await withTimeout(page.waitForTimeout(ms), ms + 500);
     } else {
       await new Promise((resolve) => setTimeout(resolve, ms));
     }
@@ -263,25 +281,34 @@ export async function settlePage(page, options = {}) {
   if (typeof page?.waitForLoadState === "function") {
     const domTimeout = remaining(options.domTimeoutMs || DEFAULT_TIMEOUTS.domTimeoutMs);
     if (domTimeout > 0) {
-      await page.waitForLoadState("domcontentloaded", { timeout: domTimeout }).catch(() => {});
+      await withTimeout(
+        page.waitForLoadState("domcontentloaded", { timeout: domTimeout }),
+        domTimeout + 500,
+      );
     }
 
     const loadTimeout = remaining(options.loadTimeoutMs ?? 5000);
     if (loadTimeout > 0) {
-      await page.waitForLoadState("load", { timeout: loadTimeout }).catch(() => {});
+      await withTimeout(
+        page.waitForLoadState("load", { timeout: loadTimeout }),
+        loadTimeout + 500,
+      );
     }
 
     const networkTimeout = remaining(options.networkSettleMs ?? 3000);
     if (networkTimeout > 0) {
-      await page.waitForLoadState("networkidle", { timeout: networkTimeout }).catch(() => {});
+      await withTimeout(
+        page.waitForLoadState("networkidle", { timeout: networkTimeout }),
+        networkTimeout + 500,
+      );
     }
   }
 
   // DOM MutationObserver stability window (500ms quiet, capped at 2500ms)
   const mutationCap = remaining(options.domQuietCapMs ?? 2500);
   if (typeof page?.evaluate === "function" && mutationCap > 0) {
-    await page
-      .evaluate(
+    await withTimeout(
+      page.evaluate(
         ({ quietMs, capMs }) =>
           new Promise((resolve) => {
             const root = document.body || document.documentElement;
@@ -311,34 +338,40 @@ export async function settlePage(page, options = {}) {
             });
           }),
         { quietMs: options.domQuietMs ?? 500, capMs: mutationCap },
-      )
-      .catch(() => {});
+      ),
+      mutationCap + 1000,
+    );
   }
 
-  if (options.dismissOverlays !== false) {
-    await dismissOverlays(page);
+  const dismissCap = remaining(2000);
+  if (options.dismissOverlays !== false && dismissCap > 0) {
+    await withTimeout(dismissOverlays(page), dismissCap);
   }
 
   // Promote lazy images to eager before scrolling so browsers start fetching immediately
-  if (typeof page?.evaluate === "function") {
-    await page
-      .evaluate(() => {
+  const eagerCap = remaining(1500);
+  if (typeof page?.evaluate === "function" && eagerCap > 0) {
+    await withTimeout(
+      page.evaluate(() => {
         for (const img of document.querySelectorAll('img[loading]')) {
           if ((img.getAttribute("loading") || "").trim().toLowerCase() === "lazy") {
             img.loading = "eager";
             img.setAttribute("loading", "eager");
           }
         }
-      })
-      .catch(() => {});
+      }),
+      eagerCap,
+    );
   }
 
+  const isLowResource = process.env.CHROMIUM_LOW_RESOURCE_MODE === "1";
+
   // Full-page stepped scroll to trigger IntersectionObservers & lazy content, then reset to (0, 0)
-  if (typeof page?.evaluate === "function") {
-    const scrollCap = Math.max(500, remaining(options.scrollCapMs ?? 5500));
-    const maxScrollSteps = options.maxScrollSteps ?? 14;
-    await page
-      .evaluate(
+  const scrollCap = remaining(options.scrollCapMs ?? 5500);
+  if (typeof page?.evaluate === "function" && scrollCap >= 500) {
+    const maxScrollSteps = options.maxScrollSteps ?? (isLowResource ? 8 : 14);
+    const scrollOutcome = await withTimeout(
+      page.evaluate(
         ({ capMs, maxSteps }) =>
           new Promise((resolve) => {
             const getViewportHeight = () => window.innerHeight || 800;
@@ -363,17 +396,21 @@ export async function settlePage(page, options = {}) {
             const hiddenCandidates = new Set();
             const revealed = new Map();
 
+            // Full-DOM getComputedStyle scans can freeze low-CPU renderers on large portals.
             if (root) {
-              for (const el of root.querySelectorAll("*")) {
-                const cs = window.getComputedStyle(el);
-                if (
-                  cs.display !== "none" &&
-                  cs.visibility !== "hidden" &&
-                  cs.position !== "fixed" &&
-                  Number.parseFloat(cs.opacity || "1") < 0.05 &&
-                  el.getClientRects().length > 0
-                ) {
-                  hiddenCandidates.add(el);
+              const allNodes = root.querySelectorAll("*");
+              if (allNodes.length <= 600) {
+                for (const el of allNodes) {
+                  const cs = window.getComputedStyle(el);
+                  if (
+                    cs.display !== "none" &&
+                    cs.visibility !== "hidden" &&
+                    cs.position !== "fixed" &&
+                    Number.parseFloat(cs.opacity || "1") < 0.05 &&
+                    el.getClientRects().length > 0
+                  ) {
+                    hiddenCandidates.add(el);
+                  }
                 }
               }
             }
@@ -441,15 +478,25 @@ export async function settlePage(page, options = {}) {
             }, 250);
           }),
         { capMs: scrollCap, maxSteps: maxScrollSteps },
-      )
-      .catch(() => {});
+      ),
+      scrollCap + 1500,
+      undefined,
+      TIMEOUT_SENTINEL,
+    );
+
+    if (scrollOutcome === TIMEOUT_SENTINEL) {
+      await withTimeout(
+        page.evaluate(() => window.scrollTo({ top: 0, left: 0, behavior: "instant" })),
+        1500,
+      );
+    }
   }
 
   // Post-scroll preloader / spinner disappearance wait (capped 2500ms)
   const preloaderCap = remaining(options.preloaderCapMs ?? 2500);
   if (typeof page?.evaluate === "function" && preloaderCap > 0) {
-    await page
-      .evaluate(
+    await withTimeout(
+      page.evaluate(
         (capMs) =>
           new Promise((resolve) => {
             const SELECTORS =
@@ -483,40 +530,43 @@ export async function settlePage(page, options = {}) {
             }, 100);
           }),
         preloaderCap,
-      )
-      .catch(() => {});
+      ),
+      preloaderCap + 1000,
+    );
   }
 
   // Post-scroll bounded networkidle (capped 2000ms)
   const postScrollNetworkTimeout = remaining(options.postScrollNetworkMs ?? 2000);
   if (typeof page?.waitForLoadState === "function" && postScrollNetworkTimeout > 0) {
-    await page
-      .waitForLoadState("networkidle", { timeout: postScrollNetworkTimeout })
-      .catch(() => {});
+    await withTimeout(
+      page.waitForLoadState("networkidle", { timeout: postScrollNetworkTimeout }),
+      postScrollNetworkTimeout + 500,
+    );
   }
 
   // Web fonts readiness (capped 1500ms)
   const fontsCap = remaining(options.fontsCapMs ?? 1500);
   if (typeof page?.evaluate === "function" && fontsCap > 0) {
-    await page
-      .evaluate(
+    await withTimeout(
+      page.evaluate(
         (capMs) =>
           Promise.race([
             document.fonts?.ready || Promise.resolve(),
             new Promise((resolve) => setTimeout(resolve, capMs)),
           ]),
         fontsCap,
-      )
-      .catch(() => {});
+      ),
+      fontsCap + 1000,
+    );
   }
 
   // Wait ALL non-hidden in-document <img> with src or currentSrc to settle (capped 2500ms)
   const imagesCap = remaining(options.imagesCapMs ?? 2500);
   if (typeof page?.evaluate === "function" && imagesCap > 0) {
-    await page
-      .evaluate(
-        async (capMs) => {
-          const targets = Array.from(document.querySelectorAll("img")).filter(
+    await withTimeout(
+      page.evaluate(
+        async ({ capMs, lowResource }) => {
+          let targets = Array.from(document.querySelectorAll("img")).filter(
             (img) => {
               const hasSource = Boolean(
                 img.currentSrc || img.getAttribute("src")?.trim(),
@@ -526,11 +576,14 @@ export async function settlePage(page, options = {}) {
               return cs.display !== "none" && cs.visibility !== "hidden";
             },
           );
+          if (lowResource && targets.length > 12) {
+            targets = targets.slice(0, 12);
+          }
           if (targets.length === 0) return;
 
           const waitImage = (img) => {
             const tryDecode = () =>
-              img.naturalWidth > 0 && typeof img.decode === "function"
+              !lowResource && img.naturalWidth > 0 && typeof img.decode === "function"
                 ? img.decode().catch(() => {})
                 : Promise.resolve();
 
@@ -558,9 +611,10 @@ export async function settlePage(page, options = {}) {
           ]);
           clearTimeout(capTimer);
         },
-        imagesCap,
-      )
-      .catch(() => {});
+        { capMs: imagesCap, lowResource: isLowResource },
+      ),
+      imagesCap + 1000,
+    );
   }
 
   await waitMs(remaining(options.settleDelayMs ?? 250));
@@ -573,8 +627,8 @@ export async function settlePage(page, options = {}) {
   };
 
   if (typeof page?.evaluate === "function") {
-    const evaluated = await page
-      .evaluate(() => {
+    const evaluated = await withTimeout(
+      page.evaluate(() => {
         const domElements = document.querySelectorAll("*").length;
         const viewport = {
           width: window.innerWidth || 1440,
@@ -599,8 +653,10 @@ export async function settlePage(page, options = {}) {
           hasEmptyMount || (textLen < 30 && contentNodes <= 2 && domElements < 30);
 
         return { domElements, possibleEmptyShell, viewport, pageHeight };
-      })
-      .catch(() => null);
+      }),
+      3000,
+      null,
+    );
 
     if (evaluated && typeof evaluated === "object") {
       domMetrics = evaluated;
@@ -676,15 +732,20 @@ export async function auditPage({
   } catch (error) {
     const isTimeout = /timeout/i.test(error.message || "");
     if (isTimeout) {
-      const hasDom = await page
-        .evaluate?.(() => {
-          return (
-            document &&
-            document.body &&
-            (document.body.children.length > 0 || (document.body.textContent || "").trim().length > 0)
-          );
-        })
-        ?.catch(() => false);
+      const hasDom =
+        typeof page.evaluate === "function"
+          ? await withTimeout(
+              page.evaluate(() => {
+                return (
+                  document &&
+                  document.body &&
+                  (document.body.children.length > 0 || (document.body.textContent || "").trim().length > 0)
+                );
+              }),
+              3000,
+              false,
+            )
+          : false;
 
       if (hasDom && mainResponse && mainResponse.ok()) {
         response = mainResponse;
@@ -715,14 +776,18 @@ export async function auditPage({
   }
 
   await progress(43, "Menunggu konten halaman selesai dimuat");
-  const readiness = await settlePage(page, {
-    domTimeoutMs: effectiveTimeouts.domTimeoutMs,
-    settleTimeoutMs: effectiveTimeouts.settleTimeoutMs,
-    hydrationAllowed,
-    partialRecovery,
-    loadTimeMs,
-  });
-  await onHydrationSettled?.();
+  let readiness;
+  try {
+    readiness = await settlePage(page, {
+      domTimeoutMs: effectiveTimeouts.domTimeoutMs,
+      settleTimeoutMs: effectiveTimeouts.settleTimeoutMs,
+      hydrationAllowed,
+      partialRecovery,
+      loadTimeMs,
+    });
+  } finally {
+    await onHydrationSettled?.();
+  }
 
   tracker.updateStats({
     domElements: readiness.domElements,
@@ -739,8 +804,12 @@ export async function auditPage({
 
   const renderedBytes =
     typeof page.evaluate === "function"
-      ? await page.evaluate(() =>
-          new TextEncoder().encode(document.documentElement.outerHTML).byteLength,
+      ? await withTimeout(
+          page.evaluate(() =>
+            new TextEncoder().encode(document.documentElement.outerHTML).byteLength,
+          ),
+          5000,
+          0,
         )
       : 0;
   if (typeof renderedBytes === "number" && renderedBytes > MAX_RESPONSE_BYTES) {
@@ -751,6 +820,7 @@ export async function auditPage({
 
   // Capture early before.png immediately after settlePage and emit progress 46
   tracker.setStep("capture_before", "running");
+  await progress(45, "Mengambil tangkapan layar awal");
   let beforeScreenshot = null;
   if (captureScreenshot) {
     beforeScreenshot = await captureBoundedScreenshot(page).catch(() => null);
@@ -902,14 +972,16 @@ export async function captureBoundedScreenshot(page) {
 
   const pageHeight =
     typeof page.evaluate === "function"
-      ? await page
-          .evaluate(() =>
+      ? await withTimeout(
+          page.evaluate(() =>
             Math.max(
               document.documentElement?.scrollHeight || 0,
               document.body?.scrollHeight || 0,
             ),
-          )
-          .catch(() => 0)
+          ),
+          3000,
+          0,
+        )
       : 0;
 
   const clip =
@@ -926,6 +998,7 @@ export async function captureBoundedScreenshot(page) {
   // memotong clip terhadap viewportSize (1000px), bukan tinggi dokumen penuh.
   return page.screenshot({
     fullPage: true,
+    timeout: 15_000,
     ...(clip ? { clip } : {}),
   });
 }

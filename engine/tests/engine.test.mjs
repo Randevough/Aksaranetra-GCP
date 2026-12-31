@@ -1340,6 +1340,34 @@ test("settlePage locks once:false scroll-reveal elements that become visible dur
   );
 });
 
+test("settlePage bounds hanging page.evaluate and waitForLoadState calls", async () => {
+  const hangingPage = {
+    waitForLoadState: () => new Promise(() => {}),
+    evaluate: () => new Promise(() => {}),
+    keyboard: { press: () => new Promise(() => {}) },
+    waitForTimeout: () => new Promise(() => {}),
+  };
+
+  const started = Date.now();
+  const readiness = await settlePage(hangingPage, {
+    settleTimeoutMs: 500,
+    domTimeoutMs: 200,
+    loadTimeoutMs: 200,
+    networkSettleMs: 200,
+    domQuietCapMs: 200,
+    scrollCapMs: 200,
+    preloaderCapMs: 200,
+    postScrollNetworkMs: 200,
+    fontsCapMs: 200,
+    imagesCapMs: 200,
+    settleDelayMs: 50,
+  });
+  const elapsed = Date.now() - started;
+
+  assert.ok(elapsed < 6000, `Expected bounded settlePage (<6000ms), got ${elapsed}ms`);
+  assert.equal(readiness.domElements, 0);
+});
+
 test("captureBoundedScreenshot uses fullPage: true even with clip in low-resource mode and captures beyond viewport height", async () => {
   const prevEnv = process.env.CHROMIUM_LOW_RESOURCE_MODE;
   process.env.CHROMIUM_LOW_RESOURCE_MODE = "1";

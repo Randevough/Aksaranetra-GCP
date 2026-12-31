@@ -361,7 +361,7 @@ export async function attachGuard({
     if (decision.allow) {
       stats.allowed += 1;
       stats.byType[type].allowed += 1;
-      await route.continue();
+      await route.continue().catch(() => {});
       return;
     }
 
@@ -376,7 +376,7 @@ export async function attachGuard({
     }
     stats.blockedHosts = [...hosts].sort();
 
-    await route.abort("blockedbyclient");
+    await route.abort("blockedbyclient").catch(() => {});
   });
 
   return stats;
