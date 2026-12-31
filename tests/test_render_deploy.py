@@ -333,7 +333,7 @@ class RenderBlueprint(unittest.TestCase):
         self.assertEqual(backend["autoDeploy"], "true")
         self.assertEqual(backend["dockerfilePath"], "./php-backend/Dockerfile")
         self.assertEqual(backend["dockerContext"], ".")
-        self.assertEqual(backend["dockerCommand"], "all")
+        self.assertEqual(backend["dockerCommand"], "/app/php-backend/docker/entrypoint.sh all")
         self.assertEqual(backend["healthCheckPath"], "/health")
 
         b_env = backend["envVars"]

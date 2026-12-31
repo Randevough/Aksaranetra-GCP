@@ -16,7 +16,7 @@ services:
     autoDeploy: true
     dockerfilePath: ./php-backend/Dockerfile
     dockerContext: .
-    dockerCommand: all
+    dockerCommand: /app/php-backend/docker/entrypoint.sh all
     healthCheckPath: /health
     envVars:
       - key: APP_ENV
