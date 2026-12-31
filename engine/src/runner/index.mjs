@@ -93,6 +93,7 @@ const CONTAINER_LAUNCH_ARGS = [
   "--metrics-recording-only",
   "--mute-audio",
   "--no-first-run",
+  "--disable-site-isolation-trials",
   "--renderer-process-limit=1",
   "--disk-cache-size=1",
   "--media-cache-size=1",
@@ -348,9 +349,12 @@ export async function settlePage(page, options = {}) {
     await withTimeout(dismissOverlays(page), dismissCap);
   }
 
+  const isLowResource = process.env.CHROMIUM_LOW_RESOURCE_MODE === "1";
+
   // Promote lazy images to eager before scrolling so browsers start fetching immediately
+  // (skipped in low-resource mode so huge portals do not spike RSS decoding off-screen media).
   const eagerCap = remaining(1500);
-  if (typeof page?.evaluate === "function" && eagerCap > 0) {
+  if (!isLowResource && typeof page?.evaluate === "function" && eagerCap > 0) {
     await withTimeout(
       page.evaluate(() => {
         for (const img of document.querySelectorAll('img[loading]')) {
@@ -364,12 +368,10 @@ export async function settlePage(page, options = {}) {
     );
   }
 
-  const isLowResource = process.env.CHROMIUM_LOW_RESOURCE_MODE === "1";
-
   // Full-page stepped scroll to trigger IntersectionObservers & lazy content, then reset to (0, 0)
-  const scrollCap = remaining(options.scrollCapMs ?? 5500);
+  const scrollCap = remaining(options.scrollCapMs ?? (isLowResource ? 2500 : 5500));
   if (typeof page?.evaluate === "function" && scrollCap >= 500) {
-    const maxScrollSteps = options.maxScrollSteps ?? (isLowResource ? 8 : 14);
+    const maxScrollSteps = options.maxScrollSteps ?? (isLowResource ? 3 : 14);
     const scrollOutcome = await withTimeout(
       page.evaluate(
         ({ capMs, maxSteps }) =>
@@ -576,8 +578,8 @@ export async function settlePage(page, options = {}) {
               return cs.display !== "none" && cs.visibility !== "hidden";
             },
           );
-          if (lowResource && targets.length > 12) {
-            targets = targets.slice(0, 12);
+          if (lowResource && targets.length > 6) {
+            targets = targets.slice(0, 6);
           }
           if (targets.length === 0) return;
 
@@ -958,6 +960,17 @@ export async function auditPage({
 // container e2-medium OOM pada halaman arsip/listing yang ekstrem panjang.
 export const MAX_SCREENSHOT_HEIGHT_PX = 8000;
 
+function resolveMaxScreenshotHeightPx() {
+  const raw = process.env.SCREENSHOT_MAX_HEIGHT_PX;
+  if (raw && /^\d+$/.test(raw)) {
+    const parsed = Number(raw);
+    if (parsed >= 600 && parsed <= MAX_SCREENSHOT_HEIGHT_PX) {
+      return parsed;
+    }
+  }
+  return MAX_SCREENSHOT_HEIGHT_PX;
+}
+
 export async function captureBoundedScreenshot(page) {
   if (!page || typeof page.screenshot !== "function") {
     return null;
@@ -970,6 +983,7 @@ export async function captureBoundedScreenshot(page) {
     return page.screenshot({ fullPage: true });
   }
 
+  const maxHeight = resolveMaxScreenshotHeightPx();
   const pageHeight =
     typeof page.evaluate === "function"
       ? await withTimeout(
@@ -985,8 +999,8 @@ export async function captureBoundedScreenshot(page) {
       : 0;
 
   const clip =
-    pageHeight > MAX_SCREENSHOT_HEIGHT_PX
-      ? { x: 0, y: 0, width: CONTEXT_OPTIONS.viewport.width, height: MAX_SCREENSHOT_HEIGHT_PX }
+    pageHeight > maxHeight
+      ? { x: 0, y: 0, width: CONTEXT_OPTIONS.viewport.width, height: maxHeight }
       : undefined;
 
   // Tetap PNG dengan sengaja. FILE_NAMES.screenshot di src/snapshot/index.mjs

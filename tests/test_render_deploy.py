@@ -155,12 +155,12 @@ class RenderBackendRuntime(unittest.TestCase):
         for expected in (
             "listen = 127.0.0.1:9000",
             "pm = dynamic",
-            "pm.max_children = 2",
+            "pm.max_children = 1",
             "pm.start_servers = 1",
             "pm.min_spare_servers = 1",
             "pm.max_spare_servers = 1",
             "clear_env = no",
-            "php_admin_value[memory_limit] = 96M",
+            "php_admin_value[memory_limit] = 64M",
         ):
             self.assertIn(expected, fpm)
 
@@ -170,11 +170,12 @@ class RenderBackendRuntime(unittest.TestCase):
             "events=PROCESS_STATE_FATAL",
             "/bin/sh /app/php-backend/docker/supervisord-fatal-exit.sh",
             "[program:php-fpm]",
+            "opcache.memory_consumption=24",
             "php-fpm.render.conf",
             "[program:nginx]",
             "/tmp/nginx.conf",
             "[program:audit-worker]",
-            "php /app/php-backend/artisan audit:work",
+            "php -d memory_limit=64M -d opcache.enable_cli=0 /app/php-backend/artisan audit:work",
             "stopasgroup=true",
             "killasgroup=true",
         ):
@@ -348,7 +349,8 @@ class RenderBlueprint(unittest.TestCase):
         self.assertEqual(b_env["HOST"]["value"], "0.0.0.0")
         self.assertEqual(b_env["CHROMIUM_LOW_RESOURCE_MODE"]["value"], "1")
         self.assertEqual(b_env["CHROMIUM_JS_MAX_OLD_SPACE_MB"]["value"], "160")
-        self.assertEqual(b_env["NODE_OPTIONS"]["value"], "--max-old-space-size=192")
+        self.assertEqual(b_env["SCREENSHOT_MAX_HEIGHT_PX"]["value"], "2400")
+        self.assertEqual(b_env["NODE_OPTIONS"]["value"], "--max-old-space-size=160")
         self.assertEqual(b_env["AUDIT_TIMEOUT_MS"]["value"], "180000")
         self.assertEqual(b_env["RESULT_RETENTION_MS"]["value"], "604800000")
         self.assertEqual(b_env["AUDIT_RATE_LIMIT"]["value"], "10")

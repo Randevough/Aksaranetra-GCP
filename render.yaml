@@ -41,8 +41,10 @@ services:
         value: "1"
       - key: CHROMIUM_JS_MAX_OLD_SPACE_MB
         value: "160"
+      - key: SCREENSHOT_MAX_HEIGHT_PX
+        value: "2400"
       - key: NODE_OPTIONS
-        value: --max-old-space-size=192
+        value: --max-old-space-size=160
       - key: AUDIT_TIMEOUT_MS
         value: "180000"
       - key: RESULT_RETENTION_MS
