@@ -1,0 +1,72 @@
+# Render Free Tier Blueprint untuk AksaraNetra.
+# Catatan:
+# - Kedua service memakai plan: free (tanpa background worker dan tanpa persistent disk).
+# - Backend menjalankan Nginx ($PORT, 1 worker), PHP-FPM hemat RAM, dan audit:work dalam 1 container
+#   agar ARTIFACT_STORE=local (/data/artifacts) dan SQLite berjalan tanpa shared disk.
+# - Setelah kedua URL .onrender.com terbentuk, isi FRONTEND_ORIGINS (backend) dengan URL frontend
+#   dan NEXT_PUBLIC_AUDIT_API_URL (frontend) dengan URL backend (keduanya tanpa trailing slash),
+#   lalu lakukan manual redeploy frontend agar variabel build-time Next.js ikut ter-embed.
+
+services:
+  - type: web
+    name: aksaranetra-backend
+    runtime: docker
+    plan: free
+    region: singapore
+    autoDeploy: true
+    dockerfilePath: ./php-backend/Dockerfile
+    dockerContext: .
+    dockerCommand: all
+    healthCheckPath: /health
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: APP_DEBUG
+        value: "false"
+      - key: HA_MODE
+        value: "0"
+      - key: RUN_MIGRATIONS
+        value: "1"
+      - key: DB_CONNECTION
+        value: sqlite
+      - key: ARTIFACT_STORE
+        value: local
+      - key: BACKEND_DATA_DIR
+        value: /data
+      - key: TRUST_PROXY
+        value: "1"
+      - key: HOST
+        value: 0.0.0.0
+      - key: CHROMIUM_LOW_RESOURCE_MODE
+        value: "1"
+      - key: CHROMIUM_JS_MAX_OLD_SPACE_MB
+        value: "160"
+      - key: NODE_OPTIONS
+        value: --max-old-space-size=192
+      - key: AUDIT_TIMEOUT_MS
+        value: "180000"
+      - key: RESULT_RETENTION_MS
+        value: "604800000"
+      - key: AUDIT_RATE_LIMIT
+        value: "10"
+      - key: BACKEND_SECRET
+        generateValue: true
+      - key: FRONTEND_ORIGINS
+        sync: false
+
+  - type: web
+    name: aksaranetra-frontend
+    runtime: docker
+    plan: free
+    region: singapore
+    autoDeploy: true
+    dockerfilePath: ./Dockerfile.frontend
+    dockerContext: .
+    healthCheckPath: /
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: HOSTNAME
+        value: 0.0.0.0
+      - key: NEXT_PUBLIC_AUDIT_API_URL
+        sync: false

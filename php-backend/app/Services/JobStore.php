@@ -79,7 +79,7 @@ class JobStore
         if ($this->pdo !== null) {
             $this->postgres = $this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'pgsql';
             if (!$this->postgres) {
-                $this->pdo->exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
+                $this->pdo->exec('PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;');
                 $this->initSchema();
             }
         }

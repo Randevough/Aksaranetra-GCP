@@ -82,7 +82,7 @@ RUN groupadd -g 1000 aksara && useradd -u 1000 -g aksara -m -s /bin/bash aksara
 ENV BACKEND_DATA_DIR=/data
 RUN printf "memory_limit=128M\nopcache.enable=1\nopcache.memory_consumption=64\nopcache.validate_timestamps=0\n" \
     > /usr/local/etc/php/conf.d/aksaranetra.ini \
-    && mkdir -p /data \
+    && mkdir -p /data /data/artifacts \
     /app/php-backend/storage/framework/cache/data \
     /app/php-backend/storage/framework/sessions \
     /app/php-backend/storage/framework/views \

@@ -76,10 +76,20 @@ const CONTAINER_LAUNCH_ARGS = [
   "--mute-audio",
   "--no-first-run",
   "--renderer-process-limit=1",
-  "--js-flags=--max-old-space-size=320",
   "--disk-cache-size=1",
   "--media-cache-size=1",
 ];
+
+function resolveChromiumMaxOldSpaceMb() {
+  const raw = process.env.CHROMIUM_JS_MAX_OLD_SPACE_MB;
+  if (raw && /^\d+$/.test(raw)) {
+    const parsed = Number(raw);
+    if (parsed >= 64 && parsed <= 4096) {
+      return parsed;
+    }
+  }
+  return 320;
+}
 
 export function resolveLaunchArgs(extraArgs = []) {
   // Aktif bila CHROMIUM_LOW_RESOURCE_MODE=1 atau di lingkungan production container
@@ -87,7 +97,12 @@ export function resolveLaunchArgs(extraArgs = []) {
     process.env.CHROMIUM_LOW_RESOURCE_MODE === "1" ||
     process.env.NODE_ENV === "production";
 
-  const baseArgs = isLowResource ? CONTAINER_LAUNCH_ARGS : [];
+  const baseArgs = isLowResource
+    ? [
+        ...CONTAINER_LAUNCH_ARGS,
+        `--js-flags=--max-old-space-size=${resolveChromiumMaxOldSpaceMb()}`,
+      ]
+    : [];
   return [...baseArgs, ...(Array.isArray(extraArgs) ? extraArgs : [])];
 }
 
