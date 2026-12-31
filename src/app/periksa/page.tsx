@@ -54,7 +54,7 @@ export default function PeriksaPage() {
   const [url, setUrl] = useState("");
   const [mode, setMode] = useState<AuditMode>("single");
   const [error, setError] = useState("");
-  const [sector, setSector] = useState<ExampleSector>("Pemda");
+  const [sector, setSector] = useState<ExampleSector>("Demo");
   const [recentItems, setRecentItems] = useState<RecentQuickItem[]>([]);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const router = useRouter();

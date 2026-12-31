@@ -1,4 +1,5 @@
 export type ExampleSector =
+  | "Demo"
   | "Pemda"
   | "Kementerian"
   | "Kampus"
@@ -6,6 +7,7 @@ export type ExampleSector =
   | "BUMN";
 
 export const EXAMPLE_SECTORS: ReadonlyArray<ExampleSector> = [
+  "Demo",
   "Pemda",
   "Kementerian",
   "Kampus",
@@ -23,6 +25,30 @@ export interface ExampleSite {
 }
 
 export const CURATED_EXAMPLE_SITES: ReadonlyArray<ExampleSite> = [
+  {
+    id: "demo-w3c-before",
+    sector: "Demo",
+    label: "w3.org/WAI (before)",
+    caseTag: "Banyak temuan WCAG",
+    singleUrl: "https://www.w3.org/WAI/demos/bad/before/home.html",
+    multiUrl: "https://www.w3.org/WAI/demos/bad/before/home.html",
+  },
+  {
+    id: "demo-w3c-after",
+    sector: "Demo",
+    label: "w3.org/WAI (after)",
+    caseTag: "Pembanding aksesibel",
+    singleUrl: "https://www.w3.org/WAI/demos/bad/after/home.html",
+    multiUrl: "https://www.w3.org/WAI/demos/bad/after/home.html",
+  },
+  {
+    id: "demo-example",
+    sector: "Demo",
+    label: "example.com",
+    caseTag: "Uji cepat",
+    singleUrl: "https://example.com",
+    multiUrl: "https://example.com",
+  },
   {
     id: "pemda-sulsel",
     sector: "Pemda",
